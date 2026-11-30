@@ -146,6 +146,19 @@ def extract_group_member(archive, domain, member, group, split, staging):
                 source_member=member.name, size_bytes=size, sha256=digest.hexdigest(), seed=SEED)
 
 
+def write_partitions(root, rows, fields):
+    checksums = {}
+    for row in rows:
+        if checksums.setdefault(row["sha256"], row["split"]) != row["split"]:
+            raise ValueError("The same image bytes appear in multiple splits")
+    for split in SPLITS:
+        path = root / f"{split}.csv"
+        write_manifest(path, [row for row in rows if row["split"] == split], fields=fields)
+        read_manifest(path)
+    for name, test in (("development", False), ("held-out", True)):
+        write_manifest(root / f"{name}.csv", [row for row in rows if (row["split"] == "test") == test], fields=fields)
+
+
 def build_dataset(archive_dir, split_record, split_sha256, output, max_image_bytes,
                   frames_per_clip, min_frame_gap):
     if not 1 <= max_image_bytes <= MAX_BYTES:
@@ -185,8 +198,10 @@ def build_dataset(archive_dir, split_record, split_sha256, output, max_image_byt
 
         manifest = staging / "manifest.csv"
         fields = (*FIELDS, "domain", "source_archive", "source_member", "size_bytes", "sha256", "seed")
-        write_manifest(manifest, sorted(rows, key=lambda row: row["image_id"]), fields=fields)
+        rows.sort(key=lambda row: row["image_id"])
+        write_manifest(manifest, rows, fields=fields)
         read_manifest(manifest)
+        write_partitions(staging, rows, fields)
         with manifest.open("rb") as stream:
             digest = hashlib.file_digest(stream, "sha256").hexdigest()
         provenance = dict(seed=SEED, split_sha256=split_digest, manifest_sha256=digest,

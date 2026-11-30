@@ -11,11 +11,44 @@ Từ thư mục gốc, với Docker Compose v2 đang chạy ở chế độ Linu
 docker compose up --build -d --wait
 ```
 
-Mở http://127.0.0.1:8081. Sao chép `.env.example` thành `.env` để chỉnh cổng hoặc cấu hình dịch vụ. Trên Linux, tạo `Data/` và `runs/` bằng tài khoản của bạn và đặt `EKYC_CONTAINER_USER` nếu UID/GID khác `1000:1000`. Image dùng `linux/amd64`, nên máy ARM cần bật giả lập amd64.
+Mở http://127.0.0.1:8081. Cùng lệnh này dựng image từ mã nguồn hiện tại và cập nhật container sau khi sửa mã hoặc tải phiên bản mới. Compose chờ ứng dụng qua healthcheck trước khi báo sẵn sàng. GitHub Actions tự dựng image và kiểm tra khởi động, trang Vận hành và API dự đoán trên mỗi push và pull request.
 
-Để dự đoán bằng bundle cục bộ, đặt `EKYC_MODEL_BUNDLE` thành đường dẫn bundle trong container dưới `/app/runs/` và chạy lại `docker compose up -d --wait`. Với endpoint từ xa, đặt `EKYC_SCORING_URL` và các biến xác thực trong `.env`. Xem [hướng dẫn Label Studio](labeling/README.md) để bật profile `review` và thiết lập dự án.
+Webapp khởi động từ bản clone mới với Docker quản lý dữ liệu chạy trong volume `app-runs`. Nếu đã có kết quả trong thư mục `runs/` trên máy hoặc muốn thao tác trực tiếp với các file đầu ra, tạo thư mục đó rồi đặt `EKYC_RUNS_STORAGE=./runs` trong `.env` trước khi khởi động. Trên Linux, khi dùng thư mục trên máy, đặt `EKYC_CONTAINER_USER` theo UID:GID có quyền ghi vào thư mục. Image dùng `linux/amd64`, nên máy ARM cần bật giả lập amd64.
 
-Khi phát triển, thêm `-f compose.yaml -f compose.dev.yaml` vào lệnh Compose để dùng mã từ máy. Tải lại trang sau khi sửa giao diện, khởi động lại `app` sau khi sửa Python và dựng lại image sau khi đổi phụ thuộc. Kiểm tra các lượt huấn luyện đang chạy trước khi khởi động lại.
+Để dự đoán, cấu hình một bundle đã huấn luyện hoặc endpoint từ xa. Với bundle trên máy, lưu bundle dưới `./runs/`, đặt `EKYC_RUNS_STORAGE=./runs` và trỏ `EKYC_MODEL_BUNDLE` tới bundle dưới `/app/runs/`. Với endpoint từ xa, đặt `EKYC_SCORING_URL` và các biến xác thực trong `.env`. Có thể sao chép `.env.example` để bắt đầu. Xem [hướng dẫn Label Studio](labeling/README.md) để bật profile `review` và thiết lập dự án.
+
+Nếu đã huấn luyện trên Azure ML, khởi động phiên bản có Azure CLI bằng một lệnh:
+
+```console
+docker compose -f compose.yaml -f compose.azure.yaml up --build --force-recreate -d --wait
+```
+
+Mở **Kết nối Azure**, đăng nhập Microsoft nếu phiên Azure chưa còn hiệu lực,
+chọn **Resource Group** và **Workspace**, rồi bấm **Bắt đầu huấn luyện**.
+Ứng dụng tìm compute và cặp dataset/manifest có phiên bản từ job eKYC đã
+hoàn tất gần nhất trong workspace. Job cũ cung cấp thông tin cấu hình cho
+job mới. Nếu chưa có job tương thích, ứng dụng tìm các asset
+`ekyc-midv-frames` và `ekyc-midv-manifest` có cùng phiên bản. Workspace cần
+có Azure ML Compute cluster sẵn sàng và bộ dữ liệu đã đăng ký.
+
+Tài khoản người dùng cần có quyền gửi job và đọc output trong workspace đã
+chọn. Có thể chọn **Đăng xuất Azure** để xóa phiên CLI của màn hình này.
+Cấu hình cụ thể cũng có thể được cấp qua `.env` bằng `AZ_SUBSCRIPTION`,
+`AZ_RESOURCE_GROUP`, `AZ_WORKSPACE`, `EKYC_AZURE_COMPUTE`,
+`EKYC_AZURE_MANIFEST` và `EKYC_AZURE_DATASET` hoặc `EKYC_AZURE_ARCHIVE`.
+
+Backend gửi đúng một job mới cho mỗi lần tiến trình khởi động, gồm restart hoặc recreate container. Job dùng cùng tài nguyên và phiên bản dữ liệu đã lưu. Khi job hoàn tất và xuất bundle, webapp tự nạp mô hình của lần chạy đó. Xem mã job và tiến độ trong **Kết nối Azure**. Phiên Azure CLI và cấu hình được lưu qua restart bằng Docker volumes, và ứng dụng yêu cầu đăng nhập lại nếu phiên Azure hết hạn. Lệnh `docker compose build` chỉ dựng image. Dùng lệnh `up` trên để tạo container mới ngay cả khi image được lấy từ cache.
+
+Lượt chạy trước vẫn tiếp tục trên Azure nếu container khởi động lại giữa chừng. Mỗi lần khởi động có thể phát sinh chi phí compute. Nếu chưa có workspace, có thể dùng **Tạo workspace mới** để tạo tài nguyên sau khi xác nhận.
+
+Để dọn môi trường Azure cũ, mở **Kiểm tra và xóa Resource Group** trong
+**Kết nối Azure**, xem danh sách tài nguyên và nhập lại tên nhóm. Ứng dụng
+xóa vĩnh viễn các workspace trong nhóm rồi xóa nhóm cùng tài nguyên còn lại.
+Các tài nguyên ở Resource Group khác vẫn thuộc phạm vi quản lý riêng.
+Sau khi Azure xác nhận xóa xong, dùng **Tạo workspace mới** với một
+Resource Group chưa tồn tại.
+
+Khi phát triển, chạy `docker compose up --build --watch` để Compose tự dựng lại image và thay container khi lưu thay đổi mã nguồn, Dockerfile hoặc danh sách phụ thuộc. Giữ terminal này mở và tải lại trang để xem giao diện mới. Vì chế độ watch có thể thay container ngay khi lưu file, hãy dừng watch trước khi chạy một lượt huấn luyện cần giữ đến khi hoàn tất. Nếu muốn dùng mã từ máy qua bind mount, vẫn có thể dùng `-f compose.yaml -f compose.dev.yaml`.
 
 Các bước chạy Python trực tiếp bên dưới dùng Linux và Python 3.11.
 
@@ -25,6 +58,7 @@ Các bước chạy Python trực tiếp bên dưới dùng Linux và Python 3.1
 | `labeling/` | Cấu hình Label Studio, nhập nhãn và xuất bản manifest đã duyệt. |
 | `modeling/` | Huấn luyện, đánh giá, đóng gói và phục vụ dự đoán. |
 | `demo/` | Giao diện thử dự đoán và hàng đợi duyệt. |
+| `demo/azure/` | Phiên Azure CLI, tra cứu tài nguyên, gửi job và nạp bundle cho webapp. |
 | `azure/` | Cấu hình chạy trên Azure ML và các phép đo vận hành. |
 Dữ liệu và kết quả huấn luyện có thể lưu ngoài repo.
 
@@ -129,7 +163,7 @@ trước khi chạy demo. Có thể trỏ `EKYC_AZ_CLI` tới CLI trong môi tr�
 Danh sách hiển thị tối đa 50 job gần đây, kể cả job đã lưu trữ. Nút **Xem log**
 mở luồng log tối đa 2 phút hoặc 256 KiB cho mỗi lần xem.
 
-Danh sách Azure tự làm mới mỗi 30 giây. Khi chạy bằng Docker, dùng cấu hình bổ sung để dựng image có Azure CLI và dùng phiên đăng nhập cục bộ. Đặt `EKYC_AZURE_CONFIG_DIR` nếu cần dùng thư mục đăng nhập riêng.
+Danh sách Azure tự làm mới mỗi 30 giây. Khi chạy bằng Docker, cấu hình bổ sung dựng image có Azure CLI. Luồng vận hành qua CLI dùng volume `azure-config` mặc định. Đặt `EKYC_AZURE_CONFIG_DIR` nếu cần gắn thư mục đăng nhập trên máy.
 
 ```console
 docker compose -f compose.yaml -f compose.azure.yaml up --build -d --wait

@@ -3,6 +3,24 @@ services:
     build:
       context: .
       target: app
+    develop:
+      watch:
+        - action: rebuild
+          path: ./Dockerfile
+        - action: rebuild
+          path: ./.dockerignore
+        - action: rebuild
+          path: ./requirements.txt
+        - action: rebuild
+          path: ./azure
+        - action: rebuild
+          path: ./data_pipeline
+        - action: rebuild
+          path: ./demo
+        - action: rebuild
+          path: ./labeling
+        - action: rebuild
+          path: ./modeling
     platform: linux/amd64
     init: true
     user: "${EKYC_CONTAINER_USER:-1000:1000}"
@@ -33,9 +51,10 @@ services:
       EKYC_LABEL_STUDIO_TOKEN_TYPE: "${EKYC_LABEL_STUDIO_TOKEN_TYPE:-}"
     volumes:
       - "./Data:/app/Data:ro"
-      - "./runs:/app/runs"
+      - "${EKYC_DATASET_DIR:-./dataset}:/app/dataset:ro"
+      - "${EKYC_RUNS_STORAGE:-app-runs}:/app/runs"
     healthcheck:
-      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:${EKYC_APP_PORT:-8081}/', timeout=2).close()"]
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:${EKYC_APP_PORT:-8081}/api/monitoring', timeout=2).close()"]
       interval: 10s
       timeout: 3s
       retries: 5
@@ -61,4 +80,5 @@ services:
       start_period: 60s
 
 volumes:
+  app-runs:
   label-studio-data:

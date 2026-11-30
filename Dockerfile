@@ -7,6 +7,7 @@ COPY requirements.txt ./
 RUN python -m pip install --no-cache-dir -r requirements.txt
 
 FROM base AS app
+RUN install -d -o 1000 -g 1000 /app/runs
 COPY azure/ azure/
 COPY data_pipeline/ data_pipeline/
 COPY demo/ demo/
@@ -27,4 +28,6 @@ RUN AZURE_CONFIG_DIR=/tmp/azure-build az extension add --name log-analytics --ve
 FROM app AS azure
 COPY --from=azure-cli /opt/azure-cli /opt/azure-cli
 COPY --from=azure-cli /opt/azure-extensions /opt/azure-extensions
+RUN install -d -o 1000 -g 1000 /app/azure-config \
+    && install -d -m 0700 -o 1000 -g 1000 /app/azure-wizard
 ENV PATH=$PATH:/opt/azure-cli/bin AZURE_EXTENSION_DIR=/opt/azure-extensions

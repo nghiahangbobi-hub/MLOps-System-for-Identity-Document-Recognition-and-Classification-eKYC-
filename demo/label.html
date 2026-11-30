@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gán nhãn · eKYC</title>
+<link rel="stylesheet" href="/demo.css">
+<div class="shell">
+  <aside class="sidebar">
+    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">✓</span> eKYC</a>
+    <nav aria-label="Điều hướng chính"><a href="/">Kiểm tra giấy tờ</a><a href="/monitoring">Vận hành</a><a href="/azure-setup">Kết nối Azure</a><a href="/label" aria-current="page">Gán nhãn</a></nav>
+  </aside>
+  <main>
+    <header class="heading"><div><h1>Gán nhãn</h1><p>Giai đoạn 1 lưu nhãn vào Label Studio. Sau khi đủ nhãn, phê duyệt dữ liệu để bắt đầu Giai đoạn 2 trên Azure ML.</p></div></header>
+    <section class="card">
+      <div class="controls">
+        <label>Lô ảnh <select id="batch"></select></label>
+        <button class="button" id="export" type="button" disabled>Tải JSON đã duyệt</button>
+        <button class="button primary" id="train-reviewed" type="button" hidden>Phê duyệt và huấn luyện lại</button>
+        <a class="button" id="training-progress" href="/azure-setup" hidden>Xem tiến độ</a>
+      </div>
+      <p id="message" role="status"></p>
+      <p id="coverage" role="status"></p>
+      <p id="publication-status" class="job-status" role="status"></p>
+    </section>
+    <div class="grid split label-work" id="work" hidden>
+      <section class="card">
+        <h2>Ảnh cần duyệt</h2>
+        <img id="label-image" class="review-image" alt="Ảnh giấy tờ mô phỏng cần gán nhãn">
+      </section>
+      <form class="card" id="label-form">
+        <h2>Nhãn</h2>
+        <p id="image-id"></p>
+        <p><label>Loại giấy tờ <select id="document-type" required>
+          <option value="">Chọn loại</option><option value="ID_Card">Thẻ định danh</option><option value="Passport">Hộ chiếu</option><option value="Outside_Scope">Ngoài phạm vi</option>
+        </select></label></p>
+        <p id="quality-field"><label>Chất lượng ảnh <select id="quality" required>
+          <option value="">Chọn chất lượng</option><option value="Clear">Rõ</option><option value="Blur">Mờ</option><option value="Glare">Lóa</option><option value="Occluded">Bị che</option>
+        </select></label></p>
+        <button class="button primary" type="submit">Lưu và tiếp tục</button>
+        <button class="button" id="skip" type="button">Bỏ qua ảnh này</button>
+      </form>
+    </div>
+  </main>
+</div>
+<script src="/demo/azure/status.js"></script>
+<script src="/demo/label.js"></script>

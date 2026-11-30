@@ -314,8 +314,13 @@ def publish(batch_path, review_export, approval_path, base_manifest, dataset_roo
     for row in original:
         image_id = row["image_id"]
         event = events.get(image_id)
+        review_state = row.pop("pending_review", "")
+        if review_state not in ("", "1") or (review_state and row["split"] != "train"):
+            raise ValueError(f"Invalid intake state for {image_id}")
+        pending = review_state == "1"
         if event is None:
-            output_rows.append(row)
+            if not pending:
+                output_rows.append(row)
             continue
         if row["split"] != "train" or source_digest(root, base_rows[image_id]) != event["event_id"]:
             raise ValueError(f"Base row is not the approved train image: {image_id}")
@@ -331,7 +336,7 @@ def publish(batch_path, review_export, approval_path, base_manifest, dataset_roo
                        "quality_source": row.get("quality_source") or ""},
             "after": {"label": label, "quality_status": quality,
                       "quality_source": None if excluded else "reviewed"},
-            "action": "excluded" if excluded else "reviewed",
+            "action": "excluded" if excluded else ("added" if pending else "reviewed"),
         })
         if not excluded:
             output_rows.append({**row, "label": label, "quality_status": quality,
@@ -346,6 +351,8 @@ def publish(batch_path, review_export, approval_path, base_manifest, dataset_roo
         stage = Path(temp) / "version"
         stage.mkdir()
         output = stage / "manifest.csv"
+        if "pending_review" in fields:
+            fields.remove("pending_review")
         for field in ("quality_status", "quality_source"):
             if field not in fields:
                 fields.append(field)

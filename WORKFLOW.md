@@ -11,7 +11,33 @@ Hệ thống phân loại `ID_Card` và `Passport` trên tập con MIDV-2020. C�
 
 ## 1. Chuẩn bị dữ liệu và gán nhãn
 
-Giải nén MIDV-2020 vào `Data/MIDV2020_sample_5GB`. Nếu đã có `Data/splits/manifest.csv` từ cùng nguồn, dùng lại phiên bản đó. Lần đầu có thể tạo split trong thư mục ghi được `runs/assignment13/splits/`.
+Bộ mẫu cục bộ đặt tại `dataset/MIDV2020_sample_5GB/`. `manifest.csv` là danh sách
+tổng, `train.csv`, `validation.csv` và `test.csv` là ba tập riêng.
+`development.csv` gộp train và validation. `held-out.csv` dùng cùng tập test.
+Compose gắn dataset vào `/app/dataset/MIDV2020_sample_5GB` ở chế độ chỉ đọc.
+Hãy chia theo template trước khi gán nhãn. Mỗi nhóm clip và các ảnh chụp/scan
+của cùng giấy tờ đi chung một split. Sau khi chốt nhãn ban đầu, giữ cố định
+validation và test cho các lượt HITL.
+
+Với bộ mẫu này, mở dự án dùng `labeling/quality.xml`, trỏ Local Files tới
+`/label-studio/media/MIDV2020_sample_5GB/images` khi Label Studio gắn
+`EKYC_REVIEW_MEDIA=./dataset`, rồi nhập `dataset/labeling/tasks-initial.json`.
+Đánh nhãn theo ảnh thực tế và bổ sung ảnh nếu một tập thiếu loại lỗi.
+Xuất JSON từ Label Studio rồi dùng `labeling.label_studio apply-reviews`
+với `dataset/MIDV2020_sample_5GB/manifest.csv` để tạo `reviewed-v1.csv`.
+Ví dụ, đặt bản xuất tại `dataset/labeling/reviews-initial.json` rồi chạy:
+
+```console
+docker compose run --rm app python -m labeling.label_studio apply-reviews --manifest /app/dataset/MIDV2020_sample_5GB/manifest.csv --review-export /app/dataset/labeling/reviews-initial.json --output /app/runs/reviewed-v1.csv
+```
+
+Đăng ký bộ mẫu này trên Azure ML dưới dạng asset `uri_folder` cho ảnh
+và `uri_file` cho manifest CSV. Dùng cặp tên `ekyc-midv-frames` và
+`ekyc-midv-manifest` cùng phiên bản để màn hình **Kết nối Azure** có thể
+tìm tự động trong workspace mới. Ở workspace đang dùng dữ liệu cũ, chọn
+đúng phiên bản asset mới cho lượt nghiệm thu theo hướng dẫn đăng ký Azure.
+
+Giải nén MIDV-2020 vào `Data/MIDV2020_sample_5GB`. Tạo `runs/` trên máy và đặt `EKYC_RUNS_STORAGE=./runs` trong `.env` để trao đổi manifest, nhãn và kết quả giữa máy và container. Nếu đã có `Data/splits/manifest.csv` từ cùng nguồn, dùng lại phiên bản đó. Lần đầu có thể tạo split trong thư mục ghi được `runs/assignment13/splits/`.
 
 ```console
 docker compose run --rm app python -m data_pipeline.prepared_midv --source /app/Data/MIDV2020_sample_5GB --output /app/runs/assignment13/splits
@@ -41,7 +67,7 @@ docker compose run --rm app python -m modeling.workflow train --dataset-root /ap
 
 Luồng chụp lại manifest, kiểm tra chia tập và nhãn đã duyệt, chọn checkpoint trên validation, khóa bundle rồi đánh giá một lần trên test. Xem `selected/held-out.json` để biết recall theo lớp, kết quả theo mẫu và nguồn ảnh, độ hiệu chuẩn và danh sách dự đoán sai có điểm cao. `workflow.json` ghi kết luận.
 
-Mốc nội bộ hiện tại để đưa ứng viên lên staging là 85% cho accuracy, macro-F1 và recall từng lớp giấy tờ, 85% macro-F1 chất lượng và 85% quyết định tự chấp nhận đúng cả loại lẫn chất lượng trên các ảnh test đã gán nhãn. Cần đủ bốn nhãn chất lượng do người duyệt xác nhận trong cả ba split. Có thể chạy job với nhãn chưa đủ để lấy báo cáo. Output dành cho staging khi đó chỉ chứa `blocked.json`. Chế độ `--baseline` cũng luôn bị chặn khỏi staging.
+Kết quả test ghi các chỉ số phân loại, chất lượng ảnh và quyết định tự chấp nhận để nhóm xem trước khi triển khai. Để đưa ứng viên lên staging, cần đủ bốn nhãn chất lượng do người duyệt xác nhận trong cả ba split. Có thể chạy job với nhãn chưa đủ để lấy báo cáo. Output dành cho staging khi đó chỉ chứa `blocked.json`. Chế độ `--baseline` cũng luôn bị chặn khỏi staging.
 
 ## 3. Staging trên Managed Online Endpoint
 
@@ -58,5 +84,16 @@ Với job Azure, tải thư mục `evidence` và kiểm tra kết quả tương 
 Theo dõi tỷ lệ điểm phân loại dưới ngưỡng, lỗi và độ trễ. Sau khi endpoint mới gửi diagnostic logs, đặt tên endpoint đó trong `.env` và bỏ chế độ log lịch sử. Một điểm phân loại cao vẫn có thể đi kèm dự đoán sai. Người dùng có thể báo sai cả với ảnh điểm cao nếu ảnh thuộc allowlist tập train.
 
 Khi đã bật dự án duyệt trực tiếp, ảnh mô phỏng đã xác minh và có trạng thái **Cần duyệt** tạo tác vụ Label Studio ngay sau khi suy luận. Dùng **Mở tác vụ Label Studio** để chọn `Passport` hoặc `ID_Card` và nhãn chất lượng. Có thể khai báo bộ ảnh đối chiếu riêng qua `EKYC_REVIEW_AUDIT_MANIFEST`. Ảnh trong bộ này chỉ được duyệt, không vào hàng đợi dùng để tạo manifest huấn luyện.
+
+Với một ảnh MIDV mô phỏng mới, dùng `python -m labeling.intake --help` rồi chạy
+lệnh với thư mục MIDV nguồn, đường dẫn ảnh tương đối, dataset root, manifest
+đã xuất bản và một thư mục đầu ra mới. Lệnh tạo `pending.csv` và allowlist
+chỉ chứa ảnh mới. Dùng allowlist này cho hàng đợi và `pending.csv` làm
+`--base-manifest` trong các bước `batch` và `publish`. Nhập tác vụ từ
+batch vào Label Studio, duyệt, xuất JSON và phê duyệt. Dòng mới chỉ vào
+manifest phát hành nếu có nhãn hợp lệ sau phê duyệt. Validation và test được
+giữ nguyên. Vì ảnh mới có đường dẫn riêng trong dataset, đăng ký cả phiên bản
+asset ảnh chứa ảnh mới và phiên bản manifest trước khi **gửi job thủ công**.
+Chế độ train khi khởi động bằng asset đã cấu hình là một luồng riêng.
 
 Tạo allowlist bằng `python -m labeling.label_studio make-allowlist` từ manifest đã chốt. Dùng [quy trình Label Studio](labeling/README.md) để tạo lô, xuất nhãn, phê duyệt và xuất bản manifest phiên bản mới. Chạy lại bước 2 bằng manifest đã phê duyệt, giữ nguyên validation/test. Người duyệt là nguồn nhãn đúng cho mẫu mới. Lấy dự đoán của mô hình làm nhãn huấn luyện tự động có thể lặp lại chính lỗi mô hình đang mắc.

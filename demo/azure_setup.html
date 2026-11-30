@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kết nối Azure · eKYC</title>
+<link rel="stylesheet" href="/demo.css">
+<div class="shell">
+  <aside class="sidebar">
+    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">✓</span> eKYC</a>
+    <nav aria-label="Điều hướng chính"><a href="/">Kiểm tra giấy tờ</a><a href="/monitoring">Vận hành</a><a href="/azure-setup" aria-current="page">Kết nối Azure</a><a href="/label">Gán nhãn</a></nav>
+  </aside>
+  <main class="azure-page">
+    <header class="heading"><div><h1>Kết nối Azure</h1><p>Huấn luyện một mô hình mới trên Azure Machine Learning mỗi lần khởi động.</p></div></header>
+    <section class="card">
+      <div class="card-head">
+        <div><h2>Tài khoản Azure</h2><p id="message" role="status" aria-live="polite"></p></div>
+        <div class="actions">
+          <button class="button primary" id="login" type="button">Đăng nhập Microsoft</button>
+          <button class="button" id="logout" type="button" hidden>Đăng xuất Azure</button>
+          <a class="button" href="/" id="predict" hidden>Kiểm tra ảnh</a>
+        </div>
+      </div>
+      <p id="azure-command" hidden><code>docker compose -f compose.yaml -f compose.azure.yaml up --build --force-recreate -d --wait</code></p>
+      <p id="device" hidden>Mã đăng nhập <strong id="code"></strong> · <a href="https://aka.ms/devicelogin" target="_blank" rel="noopener noreferrer">Mở trang Microsoft</a></p>
+      <p id="boot-status" class="job-status" role="status" aria-live="polite"></p>
+    </section>
+    <div class="grid split" id="options" hidden>
+      <section class="card">
+        <h2>Cấu hình huấn luyện</h2>
+        <p id="configured" hidden></p>
+        <form id="train">
+          <p><label>Resource Group <select id="resource-group" required></select></label></p>
+          <p><label>Workspace <select id="workspace" required></select></label></p>
+          <button type="submit" class="button primary">Bắt đầu huấn luyện</button>
+        </form>
+      </section>
+      <details class="card">
+        <summary>Tạo workspace mới</summary>
+        <p>Azure có thể tạo thêm Storage và các tài nguyên liên quan, có thể phát sinh chi phí.</p>
+        <form id="create">
+          <p><label>Subscription <select id="subscription" required></select></label></p>
+          <p><label>Resource Group <input id="group" required maxlength="90"></label></p>
+          <p><label>Tên workspace <input id="name" required maxlength="33"></label></p>
+          <p><label>Region <select id="region" required></select></label></p>
+          <p><label><input id="confirm" type="checkbox" required> Tôi xác nhận tạo Resource Group và workspace trên Azure</label></p>
+          <button type="submit" class="button">Tạo workspace</button>
+        </form>
+      </details>
+      <details class="card">
+        <summary>Kiểm tra và xóa Resource Group</summary>
+        <p>Xóa vĩnh viễn các Azure ML Workspace và mọi tài nguyên trong nhóm đã chọn.</p>
+        <form id="inspect-group">
+          <p><label>Subscription <select id="delete-subscription" required></select></label></p>
+          <p><label>Resource Group <select id="delete-group" required></select></label></p>
+          <button type="submit" class="button">Kiểm tra tài nguyên</button>
+        </form>
+        <form id="delete-resource-group" hidden>
+          <p id="group-summary"></p>
+          <ul id="group-resources"></ul>
+          <p><label>Nhập đúng tên Resource Group <input id="delete-confirmation" required autocomplete="off"></label></p>
+          <button type="submit" class="button">Xóa vĩnh viễn cả nhóm</button>
+        </form>
+      </details>
+    </div>
+  </main>
+</div>
+<script src="/demo/azure/status.js"></script>
+<script src="/demo/azure/setup.js"></script>

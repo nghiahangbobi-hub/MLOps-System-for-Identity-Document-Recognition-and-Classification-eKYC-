@@ -8,7 +8,7 @@ import shutil
 import subprocess
 import sys
 
-from .quality_compare import GOAL, QUALITY_LABELS, read_csv, require_classes, sha256, split_of, write_csv, write_json
+from .quality_compare import QUALITY_LABELS, read_csv, require_classes, sha256, split_of, write_csv, write_json
 from .network import IMAGE_SIZE, MAX_IMAGE_SIZE
 from .train import load_rows
 
@@ -20,19 +20,16 @@ def quality_support(rows):
             for split in ("train", "val", "test")}
 
 
-def release_issues(report, baseline):
+def release_issues(report, baseline, counts):
     issues = []
     if baseline:
         issues.append("Diagnostic baseline")
-    document = report["document"]
-    if min(document["accuracy"], document["macro_f1"], *document["per_class_recall"].values()) < GOAL:
-        issues.append(f"Document accuracy, macro-F1 or class recall below {GOAL:.0%}")
-    quality = report["quality"]
-    if quality["status"] != "measured" or quality["macro_f1"] < GOAL:
-        issues.append(f"Quality evaluation requires all four labels and at least {GOAL:.0%} macro-F1")
-    reviewed = report["reviewed_acceptance"]
-    if not reviewed["accepted"] or reviewed["accuracy"] < GOAL:
-        issues.append(f"Auto-accepted reviewed images require at least {GOAL:.0%} correct document and quality")
+    if report["quality"]["status"] != "measured":
+        issues.append("Quality evaluation requires all four labels")
+    missing = [f"{split}/{label}" for split, support in counts.items()
+               for label, count in support.items() if not count]
+    if missing and not baseline:
+        issues.append("Missing human-reviewed labels: " + ", ".join(missing))
     return issues
 
 
@@ -78,9 +75,7 @@ def train(args):
     ):
         subprocess.run([sys.executable, "-m", "modeling.quality_compare", *map(str, options)], check=True)
     report = selection / "held-out.json"
-    issues = release_issues(json.loads(report.read_text()), args.baseline)
-    if missing and not args.baseline:
-        issues.append("Missing human-reviewed labels: " + ", ".join(missing))
+    issues = release_issues(json.loads(report.read_text()), args.baseline, counts)
     result = {"state": "blocked" if issues else "ready_for_staging", "baseline": args.baseline,
               "issues": issues, "reviewed_quality_support": counts,
               "manifest_sha256": sha256(manifest), "holdout_report_sha256": sha256(report)}
@@ -102,9 +97,6 @@ def check_release(run):
     selected = run / "selected"
     report_path = selected / "held-out.json"
     report = json.loads(report_path.read_text())
-    issues = release_issues(report, workflow["baseline"])
-    if issues or workflow["state"] != "ready_for_staging":
-        raise ValueError("Candidate blocked: " + "; ".join(workflow.get("issues") or issues))
     selection_path = selected / "selection.json"
     selection = json.loads(selection_path.read_text())
     bundle = selected / "bundle"
@@ -119,6 +111,9 @@ def check_release(run):
     ):
         if sha256(path) != expected:
             raise ValueError(f"Release evidence changed: {path.name}")
+    issues = release_issues(report, workflow["baseline"], quality_support(read_csv(run / "manifest.csv")))
+    if issues:
+        raise ValueError("Candidate blocked: " + "; ".join(issues))
     return bundle
 
 

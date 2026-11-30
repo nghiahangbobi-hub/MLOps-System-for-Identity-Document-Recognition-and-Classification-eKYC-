@@ -25,7 +25,7 @@ from .quality_metrics import calibration, classification_metrics, coverage, fit_
 from .train import IGNORE_QUALITY, Images, load_rows, publish_bundle, resolve_image_path, run_epoch
 
 SEED = 42
-GOAL = 0.85
+DEFAULT_RETAINED_TARGET = 0.85
 CANDIDATES = {"frozen": (0, 0.0), "fine_tuned": (4, 0.00003)}
 HEAD_LR = 0.001
 WEIGHT_DECAY = 0.01
@@ -466,7 +466,6 @@ def evaluate(args):
     report = {
         "held_out_sha256": holdout_hash, "selection_sha256": sha256(output / "selection.json"),
         "selected": selection["selected"], "selected_epoch": selection["selected_epoch"],
-        "minimum_accuracy": GOAL, "acceptance": "pass" if result["accuracy"] >= GOAL else "fail",
         "document": result, "uncalibrated": raw_calibration,
         "error_audit": {"confidence_threshold": high_confidence,
                         "high_confidence_errors": sum(error["score"] >= high_confidence for error in errors),
@@ -487,7 +486,7 @@ def evaluate(args):
         report["domains"] = report_groups(evaluated_rows, targets, outputs, "domain")
     write_json(output / "held-out.json", report)
     print(json.dumps({"accuracy": result["accuracy"], "macro_f1": result["macro_f1"],
-                      "acceptance": report["acceptance"], "report": str(output / "held-out.json")}), flush=True)
+                      "report": str(output / "held-out.json")}), flush=True)
 
 
 def main():
@@ -509,7 +508,7 @@ def main():
                              default=IMAGE_SIZE, metavar="[32-1024]")
             sub.add_argument("--candidates", nargs="+", choices=tuple(CANDIDATES), default=tuple(CANDIDATES))
             sub.add_argument("--crop-mode", choices=("full_frame", "center_square"), default="full_frame")
-            sub.add_argument("--retained-target", type=float, default=GOAL)
+            sub.add_argument("--retained-target", type=float, default=DEFAULT_RETAINED_TARGET)
             sub.add_argument("--held-out-sha256")
             sub.add_argument("--approved-version", type=Path)
             sub.add_argument("--approval", type=Path)

@@ -45,10 +45,14 @@ def save(folder, run, status, detail):
 
 
 def launch():
-    dataset = project_path("Data", "MIDV2020_sample_5GB")
-    inputs = [project_path("Data", "splits", name) for name in INPUTS]
+    dataset = project_path("dataset", "MIDV2020_sample_5GB")
+    if (dataset / "manifest.csv").is_file():
+        inputs = [dataset / name for name in INPUTS]
+    else:
+        dataset = project_path("Data", "MIDV2020_sample_5GB")
+        inputs = [project_path("Data", "splits", name) for name in INPUTS]
     if not dataset.is_dir() or not all(path.is_file() for path in inputs):
-        raise TrainingUnavailable("Thiếu dataset hoặc các manifest trong Data/.")
+        raise TrainingUnavailable("Thiếu dataset hoặc manifest huấn luyện, validation và test.")
     if not all(find_spec(name) for name in ("torch", "torchvision", "mlflow")):
         raise TrainingUnavailable("Hãy chạy webapp trong môi trường đã cài modeling/requirements.txt.")
 
@@ -71,6 +75,7 @@ def launch():
         run = {
             "id": run_id, "title": f"MobileNetV3 · {run_id[:8]}",
             "date": datetime.now(timezone.utc).isoformat(), "inline_log": True,
+            "dataset_root": dataset.relative_to(PROJECT).as_posix(),
         }
         cache = project_path("runs", "torch-cache")
         env = dict(os.environ, TMPDIR=str(temp), TORCH_HOME=str(cache),
@@ -120,7 +125,8 @@ def train(folder, lock_fd):
             digest = file_digest(test, "sha256").hexdigest()
         comparison = folder / "comparison"
         selected = folder / "selected"
-        dataset_args = ["--dataset-root", project_path("Data", "MIDV2020_sample_5GB"), "--workers", "0"]
+        dataset_args = ["--dataset-root", project_path(run.get("dataset_root", "Data/MIDV2020_sample_5GB")),
+                        "--workers", "0"]
         for detail, args in (
             ("Huấn luyện và chọn trên validation",
              ["compare", *dataset_args, "--development", folder / "development.csv",
@@ -137,7 +143,6 @@ def train(folder, lock_fd):
                            cwd=PROJECT, pass_fds=(lock_fd,), check=True)
         report = json.loads((selected / "held-out.json").read_text(encoding="utf-8"))
         run["metrics"] = {key: report["document"][key] for key in ("accuracy", "macro_f1")}
-        run["metrics"]["accepted"] = report["acceptance"] == "pass"
         save(folder, run, "success", "Đã đánh giá trên test")
     except Exception:
         save(folder, run, "failed", "Huấn luyện hoặc đánh giá thất bại. Xem log.")

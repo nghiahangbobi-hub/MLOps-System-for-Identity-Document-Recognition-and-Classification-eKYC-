@@ -17,3 +17,78 @@ jobs:
           python-version: '3.11'
       - name: Compile source
         run: python -m compileall -q azure data_pipeline demo labeling modeling
+      - name: Build and start packaged app
+        run: docker compose up --build -d --wait --wait-timeout 120
+      - name: Check clean startup and packaged inference
+        run: |
+          curl --fail --silent --show-error http://127.0.0.1:8081/ > /dev/null
+          curl --fail --silent --show-error http://127.0.0.1:8081/monitoring > /dev/null
+          docker compose exec -T app python - <<'PY'
+          import json
+          from pathlib import Path
+
+          import torch
+          from PIL import Image
+
+          from modeling.network import ARCHITECTURE, DOCUMENT_LABELS, MEAN, QUALITY_LABELS, STD, build_model
+
+          # Synthetic weights and image exercise packaging and HTTP without a dataset.
+          target = Path("/app/runs/ci-smoke")
+          target.mkdir()
+          model = build_model(has_quality_head=True)
+          torch.save(model.state_dict(), target / "weights.pt")
+          (target / "metadata.json").write_text(json.dumps({
+              "format_version": 1,
+              "architecture": ARCHITECTURE,
+              "document_labels": DOCUMENT_LABELS,
+              "quality_labels": QUALITY_LABELS,
+              "has_quality_head": True,
+              "confidence_threshold": 0.7,
+              "preprocessing": {"image_size": 64, "mean": MEAN, "std": STD},
+          }))
+          Image.new("RGB", (64, 64), "white").save(target / "input.png")
+          PY
+          EKYC_MODEL_BUNDLE=/app/runs/ci-smoke docker compose up -d --wait --wait-timeout 120
+          docker compose cp app:/app/runs/ci-smoke/input.png "${RUNNER_TEMP}/ekyc-smoke.png"
+          curl --fail --silent --show-error -H 'Content-Type: image/png' \
+            --data-binary "@${RUNNER_TEMP}/ekyc-smoke.png" http://127.0.0.1:8081/predict |
+            python -c 'import json, sys; result = json.load(sys.stdin); assert result["label"] in {"ID_Card", "Passport"}; assert result["status"] in {"Clear", "Blur", "Glare", "Occluded"}; assert 0 <= result["confidence"] <= 1; assert type(result["needs_review"]) is bool'
+          curl --fail --silent --show-error http://127.0.0.1:8081/api/monitoring |
+            python -c 'import json, sys; assert json.load(sys.stdin)["scored"] == 1'
+      - name: Check packaged Label Studio workflow
+        run: |
+          python scripts/smoke_labeling.py prepare dataset
+          docker compose --profile review up -d --wait --wait-timeout 180
+          python scripts/smoke_labeling.py check http://127.0.0.1:8081 --export dataset/fixture-review.json
+          docker compose exec -T app python -m labeling.label_studio apply-reviews --manifest /app/dataset/MIDV2020_sample_5GB/manifest.csv --review-export /app/dataset/fixture-review.json --output /app/runs/fixture-reviewed.csv
+          docker compose exec -T app python -c 'from pathlib import Path; from data_pipeline.manifest import read_manifest; row, = read_manifest(Path("/app/runs/fixture-reviewed.csv")); assert row["quality_status"] == "Glare" and row["quality_source"] == "reviewed"'
+      - name: Show container logs on failure
+        if: failure()
+        run: docker compose --profile review logs --no-color
+      - name: Clean up
+        if: always()
+        run: docker compose --profile review down --volumes
+  azure-package:
+    runs-on: ubuntu-latest
+    env:
+      COMPOSE_FILE: compose.yaml:compose.azure.yaml
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and start Azure package
+        run: docker compose up --build -d --wait --wait-timeout 120
+      - name: Check Azure setup and CLI
+        run: |
+          docker compose exec -T app az ml job download --help > /dev/null
+          curl --fail --silent --show-error http://127.0.0.1:8081/azure-setup > /dev/null
+          curl --fail --silent --show-error -H 'X-EKYC-Azure-Setup: 1' \
+            -H 'Content-Type: application/json' -d '{}' http://127.0.0.1:8081/api/azure-setup/status |
+            python3 -c 'import json, sys; assert json.load(sys.stdin)["result"]["state"] == "idle"'
+          curl --fail --silent --show-error -H 'X-EKYC-Azure-Setup: 1' \
+            -H 'Content-Type: application/json' -d '{}' http://127.0.0.1:8081/api/azure-setup/boot |
+            python3 -c 'import json, sys; assert json.load(sys.stdin)["result"]["state"] == "unconfigured"'
+      - name: Show container logs on failure
+        if: failure()
+        run: docker compose logs --no-color
+      - name: Clean up
+        if: always()
+        run: docker compose down --volumes

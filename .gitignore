@@ -53,3 +53,4 @@ artifacts/
 
 # Read-only local MIDV sources
 /Data/
+/dataset/

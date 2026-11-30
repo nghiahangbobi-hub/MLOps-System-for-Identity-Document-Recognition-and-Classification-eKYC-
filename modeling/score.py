@@ -74,7 +74,6 @@ def init():
 
 def load_bundle(configured_root):
     global _predictor
-    _predictor = None
     if not configured_root:
         raise RuntimeError("Set AZUREML_MODEL_DIR or MODEL_DIR to the model bundle location")
     root = Path(configured_root)

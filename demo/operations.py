@@ -31,14 +31,14 @@ def azure_command():
     return command, scope
 
 
-def azure_jobs():
-    config = azure_command()
+def azure_jobs(config=None, *, env=None):
+    config = config or azure_command()
     if config is None:
         return None
     command, scope = config
     response = subprocess.run(
         [*command, "list", *scope, "--include-archived", "--max-results", "50", "-o", "json"],
-        capture_output=True, check=True, timeout=18,
+        capture_output=True, check=True, timeout=18, env=env,
     )
     jobs = []
     for job in json.loads(response.stdout):
@@ -108,8 +108,8 @@ def local_run_log(root, run, filename):
     return {"content": content, "active": metadata["active"], "status": metadata["status"]}
 
 
-def azure_log_command(job):
-    config = azure_command()
+def azure_log_command(job, config=None):
+    config = config or azure_command()
     if config is None or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,254}", job):
         raise ValueError("Invalid Azure job or workspace configuration")
     command, scope = config

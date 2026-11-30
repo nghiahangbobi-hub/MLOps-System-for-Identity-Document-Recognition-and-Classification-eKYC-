@@ -45,6 +45,8 @@ def load_rows(manifest, dataset_root=None):
         for row in reader:
             if None in row:
                 raise ValueError(f"Unexpected manifest fields on line {reader.line_num}")
+            if row.get("pending_review"):
+                raise ValueError("Publish the human-reviewed manifest before training on intake images")
             if any(not (row[key] or "").strip() for key in required):
                 raise ValueError(f"Empty manifest field on line {reader.line_num}")
             label = row["label"].strip()

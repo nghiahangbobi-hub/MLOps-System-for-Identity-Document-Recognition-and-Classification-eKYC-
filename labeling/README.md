@@ -1,5 +1,20 @@
 # Label Studio
 
+## Gán nhãn trực tiếp trong eKYC
+
+Chạy `docker compose -f compose.yaml -f compose.azure.yaml --profile review up --build -d --wait`
+rồi mở **Gán nhãn** trong webapp (`/label`). Đặt bộ mẫu và manifest ở
+`dataset/MIDV2020_sample_5GB/`. Nếu chưa có danh sách tác vụ ban đầu,
+webapp tự tạo từ manifest. Các lô bổ sung được phát hiện khi đã có
+`dataset/labeling/tasks-initial-supplement.json` hoặc
+`dataset/labeling/glare-review/tasks-glare.json`. Khi mở lô lần đầu, backend
+tạo tài khoản cục bộ và nhập lô vào Label Studio. Docker giữ tài khoản, dự án
+và nhãn qua các lần khởi động.
+
+Sau khi duyệt, chọn **Tải JSON đã duyệt** và dùng file export với
+`labeling.label_studio apply-reviews` cùng manifest đã dùng để tạo lô.
+Trang này phục vụ bản Compose cục bộ, với cổng webapp chỉ mở trên loopback.
+
 ## Kết nối thư mục ảnh cho từng dự án
 
 Sau khi tạo dự án, mở **Settings → Cloud Storage → Add Source Storage → Local Files**. Thêm từng thư mục con được tác vụ sử dụng, chẳng hạn `/label-studio/media/clips/images` hoặc `/label-studio/media/photo/images`. Với bộ MIDV nhiều nguồn, thêm cả `clips`, `photo`, `scan_rotated`, `scan_upright` và `templates` theo mẫu `/label-studio/media/<nguồn>/images`.

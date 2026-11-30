@@ -1,4 +1,4 @@
-"""Submit a versioned training run after an operator approves its inputs."""
+"""Submit a versioned HITL training run after operator approval."""
 
 from hashlib import sha256
 import os
