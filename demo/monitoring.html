@@ -5,13 +5,10 @@
 <title>Vận hành · eKYC</title>
 <link rel="stylesheet" href="/demo.css">
 <div class="shell">
-  <aside class="sidebar">
-    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">✓</span> eKYC</a>
-    <nav aria-label="Điều hướng chính"><a href="/">Kiểm tra giấy tờ</a><a href="/monitoring" aria-current="page">Vận hành</a><a href="/azure-setup">Kết nối Azure</a><a href="/label">Gán nhãn</a></nav>
-  </aside>
-  <main>
+  {{navigation}}
+  <main id="main-content" tabindex="-1">
     <header class="heading">
-      <div><h1>Vận hành eKYC</h1><p>Theo dõi dự đoán, huấn luyện và duyệt ảnh.</p></div>
+      <div><h1>Vận hành eKYC</h1><p>Theo dõi dự đoán và các job huấn luyện Azure.</p></div>
       <div class="controls">
         <span class="pill terminal-status" id="connection" role="status">Đang kết nối</span>
         <label for="window">Khoảng thời gian</label>
@@ -32,18 +29,7 @@
           <thead><tr><th>Thời điểm</th><th>Phản hồi</th><th>Độ trễ</th><th>Độ tin cậy</th></tr></thead>
           <tbody></tbody>
         </table></div>
-      </section>
-      <section class="card">
-        <div class="card-head">
-          <div><h2>Huấn luyện baseline cục bộ</h2><p id="training-state">Đang kết nối…</p></div>
-          <div class="actions">
-            <button type="button" class="button" id="start-training" disabled>Chạy baseline</button>
-            <button type="button" class="button" id="reload-training">Làm mới</button>
-          </div>
-        </div>
-        <p>Khởi tạo từ ImageNet và lưu kết quả riêng cho mỗi lượt.</p>
-        <p id="training-feedback" role="status"></p>
-        <div id="training-runs"></div>
+        <button id="event-toggle" class="button" type="button" aria-controls="events" aria-expanded="false" hidden>Xem tất cả</button>
       </section>
       <section class="card">
         <div class="card-head">
@@ -57,22 +43,6 @@
         <p id="azure-publication" class="job-status" role="status"></p>
         <div id="azure-runs"></div>
       </section>
-      <div class="grid split">
-        <section class="card">
-          <div class="card-head"><div><h2>Gán nhãn lại ảnh</h2><p>Xem ảnh và lưu loại giấy tờ cùng chất lượng ảnh.</p></div></div>
-          <h3>Lô hiện tại</h3>
-          <p id="review-summary" role="status">Đang tải trạng thái lô…</p>
-          <div class="actions">
-            <a id="review-link" href="/review" class="button" hidden>Mở lô gán nhãn</a>
-            <a id="label-studio" class="button" hidden>Mở dự án Label Studio</a>
-          </div>
-          <p id="queue-history" class="message" hidden>Lịch sử hàng đợi · <strong id="queued"></strong> ảnh từng được đưa vào hàng đợi</p>
-        </section>
-        <section class="card">
-          <div class="card-head"><div><h2 id="analytics-title">Azure Log Analytics</h2><p id="analytics-state" role="status">Đang kiểm tra cấu hình…</p></div></div>
-          <button type="button" class="button" id="analytics" hidden>Tải tỷ lệ độ tin cậy thấp</button>
-        </section>
-      </div>
     </div>
     <dialog id="log-panel" class="log-panel" aria-labelledby="log-title">
       <div class="card-head"><h2 id="log-title"></h2><button class="button" type="button" id="close-log" autofocus>Đóng log</button></div>
@@ -93,7 +63,6 @@
   const dateTime = new Intl.DateTimeFormat('vi', {dateStyle: 'short', timeStyle: 'medium'});
   const ratio = (count, total) => total ? percent.format(count / total) : '—';
   const counts = (count, total) => total ? `${count}/${total} lượt` : 'Chưa có dữ liệu';
-  const analytics = field('analytics');
   let live;
   let logStream;
 
@@ -148,20 +117,6 @@
     text('sla-count', counts(metrics.within_sla, metrics.total));
     text('errors', ratio(metrics.errors, metrics.total));
     text('error-count', counts(metrics.errors, metrics.total));
-    field('queue-history').hidden = metrics.queued == null;
-    if (metrics.queued != null) text('queued', metrics.queued);
-    const projectUrl = metrics.label_studio_project_url;
-    field('review-link').hidden = !projectUrl;
-    field('label-studio').hidden = !projectUrl;
-    if (projectUrl) field('label-studio').href = projectUrl;
-    text('analytics-title', metrics.azure_logs_archived ? 'Azure Log Analytics · Lịch sử' : 'Azure Log Analytics');
-    if (analytics.hidden && metrics.azure_configured) text('analytics-state', metrics.azure_logs_archived
-      ? 'Xem log đã lưu của endpoint cũ trong khoảng thời gian đã chọn.'
-      : 'Số liệu từ endpoint đã cấu hình.');
-    if (!metrics.azure_configured) text('analytics-state', metrics.azure_workspace_configured
-      ? 'Đã cấu hình workspace. Cần endpoint Azure ML đang hoạt động và gửi log.'
-      : 'Chưa cấu hình workspace Log Analytics.');
-    analytics.hidden = !metrics.azure_configured;
     const rows = field('events').tBodies[0];
     rows.replaceChildren();
     for (const [at, status, latency, confidence] of metrics.recent) {
@@ -169,9 +124,23 @@
         `${Math.round(latency)} ms`, confidence === null ? '—' : percent.format(confidence)]);
     }
     field('events').hidden = !metrics.recent.length;
+    updateEventRows();
     field('event-empty').hidden = Boolean(metrics.recent.length);
     text('event-empty', 'Chưa có yêu cầu trong khoảng này.');
   }
+
+  const eventToggle = field('event-toggle');
+  function updateEventRows() {
+    const rows = Array.from(field('events').tBodies[0].rows);
+    const expanded = eventToggle.getAttribute('aria-expanded') === 'true';
+    rows.slice(5).forEach(row => { row.hidden = !expanded; });
+    eventToggle.hidden = rows.length <= 5;
+    eventToggle.textContent = expanded ? 'Thu gọn' : `Xem tất cả (${rows.length})`;
+  }
+  eventToggle.addEventListener('click', () => {
+    eventToggle.setAttribute('aria-expanded', String(eventToggle.getAttribute('aria-expanded') !== 'true'));
+    updateEventRows();
+  });
 
   function connect() {
     live?.close();
@@ -189,63 +158,16 @@
     };
   }
 
-  analytics.onclick = async () => {
-    const window = timeWindow.value;
-    analytics.disabled = true;
-    text('analytics-state', 'Đang tải…');
-    try {
-      const {low, scored} = await api(`/api/monitoring/azure?window=${window}`);
-      if (timeWindow.value === window) text('analytics-state', scored
-        ? `${ratio(low, scored)} độ tin cậy thấp · ${counts(low, scored)}`
-        : `Chưa có lượt dự đoán thành công · ${low} sự kiện độ tin cậy thấp`);
-    } catch {
-      if (timeWindow.value === window) text('analytics-state', 'Không truy vấn được Log Analytics.');
-    } finally {
-      analytics.disabled = false;
-    }
-  };
-
   const logPanel = field('log-panel');
-  let logRevision = 0;
-  logPanel.addEventListener('close', () => {
-    logRevision++;
-    logStream?.close();
-  });
+  logPanel.addEventListener('close', () => logStream?.close());
   field('close-log').onclick = () => logPanel.close();
 
-  function startLog(run, status) {
+  function openLog(run) {
     logStream?.close();
-    logRevision++;
     text('log-title', run.title);
-    text('log-state', status);
+    text('log-state', 'Đang mở luồng log Azure…');
     text('log', '');
     if (!logPanel.open) logPanel.showModal();
-    return logRevision;
-  }
-
-  async function openLocalLog(run) {
-    const revision = startLog(run, 'Đang tải log…');
-    const url = `/api/operations/training-log?run=${encodeURIComponent(run.id)}`;
-    async function refresh() {
-      if (revision !== logRevision || !logPanel.open) return;
-      try {
-        const {content, active, status} = await api(url);
-        if (revision !== logRevision || !logPanel.open) return;
-        const output = field('log');
-        const follow = !output.textContent || output.scrollTop + output.clientHeight >= output.scrollHeight - 20;
-        text('log', content);
-        if (follow) output.scrollTop = output.scrollHeight;
-        text('log-state', status);
-        if (active) setTimeout(refresh, 2000);
-      } catch {
-        if (revision === logRevision && logPanel.open) text('log-state', 'Không tải được log.');
-      }
-    }
-    await refresh();
-  }
-
-  function openLog(run) {
-    startLog(run, 'Đang mở luồng log Azure…');
     const output = field('log');
     logStream = new EventSource(`/api/operations/log?job=${encodeURIComponent(run.id)}`);
     const stream = logStream;
@@ -264,17 +186,16 @@
       stream.close();
     };
   }
-  function runRows(runs, detailLabel, source) {
+  function runRows(runs) {
     const rows = element('tbody');
     for (const run of runs) {
-      const local = source === 'training';
       const actions = element('div');
       actions.className = 'actions';
-      if (run.inline_log || local) {
+      if (run.inline_log) {
         const button = element('button', 'Xem log');
         button.type = 'button';
         button.className = 'button';
-        button.onclick = () => local ? openLocalLog(run) : openLog(run);
+        button.onclick = () => openLog(run);
         actions.append(button);
       }
       if (typeof run.url === 'string' && /^https:\/\//i.test(run.url)) {
@@ -286,22 +207,17 @@
       }
       const state = run.active ? 'warn' : /^(completed|success)$/i.test(run.status) ? 'good'
         : /^(failed|failure|timed_out|interrupted)$/i.test(run.status) ? 'bad' : '';
-      const metrics = run.metrics;
-      const detail = metrics
-        ? `Accuracy ${percent.format(metrics.accuracy)} · Macro-F1 ${percent.format(metrics.macro_f1)}`
-        : run.detail;
-      addRow(rows, [run.title, pill(run.status, state), detail, when(run.date), actions]);
+      addRow(rows, [run.title, pill(run.status, state), run.detail, when(run.date), actions]);
     }
-    return table(['Tên', 'Trạng thái', detailLabel, 'Tạo lúc', 'Chi tiết'], rows);
+    return table(['Tên', 'Trạng thái', 'Experiment', 'Tạo lúc', 'Chi tiết'], rows);
   }
 
-  function updateRuns(source, runs) {
-    const target = field(`${source}-runs`);
+  function updateRuns(runs) {
+    const target = field('azure-runs');
     target.replaceChildren();
     if (!runs) return;
     const active = runs.filter(run => run.active);
     const history = runs.filter(run => !run.active);
-    const detailLabel = source === 'azure' ? 'Experiment' : 'Tiến độ / kết quả';
     for (const [label, entries, empty] of [
       ['Đang chạy hoặc chờ', active, 'Hiện không có lượt đang chạy hoặc chờ.'],
       ['Lịch sử', history, 'Chưa có lịch sử.'],
@@ -309,12 +225,12 @@
       const section = element('section');
       section.className = 'message';
       section.append(element('h3', label));
-      section.append(entries.length ? runRows(entries, detailLabel, source) : element('p', empty));
+      section.append(entries.length ? runRows(entries) : element('p', empty));
       target.append(section);
     }
   }
 
-  const refreshSeconds = {azure: 30, training: 5};
+  const refreshSeconds = 30;
   const submitAzure = field('submit-azure');
   let approvedInputs;
   let azureInputRevision;
@@ -341,7 +257,7 @@
       const result = await response.json();
       if (!response.ok) throw new Error(result.error);
       text('azure-submit-feedback', result.existing ? `Job đã có: ${result.name}` : `Đã gửi job: ${result.name}`);
-      refreshRuns('azure');
+      refreshRuns();
     } catch (error) {
       text('azure-submit-feedback', error.message);
     } finally {
@@ -349,95 +265,32 @@
     }
   };
   loadAzureInputs();
-  const startTraining = field('start-training');
-  let trainingStarting = false;
-  let trainingActive = false;
-  startTraining.onclick = async () => {
-    trainingStarting = startTraining.disabled = true;
-    text('training-feedback', 'Đang gửi yêu cầu…');
+  const reloadAzure = field('reload-azure');
+  let runFingerprint;
+  async function refreshRuns() {
+    if (reloadAzure.disabled) return;
+    reloadAzure.disabled = true;
     try {
-      const response = await fetch('/api/operations/training', {
-        method: 'POST',
-        headers: {'X-EKYC-Training': '1'},
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error);
-      trainingActive = true;
-      text('training-feedback', 'Đã khởi động lượt huấn luyện.');
-      openLocalLog(result.run);
-    } catch (error) {
-      text('training-feedback', error.message);
-    } finally {
-      trainingStarting = false;
-      startTraining.disabled = trainingActive;
-      refreshRuns('training');
-    }
-  };
-  async function refreshReview() {
-    const reviewLink = field('review-link');
-    reviewLink.textContent = 'Mở lô gán nhãn';
-    try {
-      const {summary} = await api('/api/monitoring/review');
-      if (!summary) {
-        text('review-summary', 'Chưa có lô gán nhãn được cấu hình.');
-        return;
-      }
-      const statuses = [
-        summary.pending ? `${summary.pending} ảnh chờ gán nhãn` : 'Không có ảnh chờ gán nhãn',
-        `${summary.reviewed} ảnh đã lưu nhãn`,
-      ];
-      if (summary.missing) statuses.push(`${summary.missing} ảnh chưa có tác vụ trên Label Studio`);
-      if (summary.conflicts) statuses.push(`${summary.conflicts} ảnh có nhãn xung đột`);
-      if (summary.pending) reviewLink.textContent = 'Gán nhãn ảnh trong webapp';
-      else if (summary.reviewed && !summary.missing && !summary.conflicts) {
-        reviewLink.textContent = 'Xem ảnh đã gán nhãn';
-      }
-      text('review-summary', statuses.join(' · '));
-    } catch {
-      text('review-summary', 'Không lấy được trạng thái lô từ Label Studio.');
-    }
-  }
-  const runFingerprints = {};
-  async function refreshRuns(source) {
-    const button = field(`reload-${source}`);
-    if (button.disabled) return;
-    button.disabled = true;
-    try {
-      const {runs} = await api(`/api/operations/${source}`);
-      const unavailable = source === 'azure' ? 'Hãy đăng nhập và chọn workspace ở mục Kết nối Azure.' : 'Chưa cấu hình nguồn.';
-      text(`${source}-state`, runs === null ? unavailable : `Cập nhật lúc ${when(Date.now())} · tự làm mới mỗi ${refreshSeconds[source]} giây`);
-      if (source === 'training') {
-        trainingActive = runs.some(run => run.active);
-        startTraining.disabled = trainingStarting || trainingActive;
-      }
+      const {runs} = await api('/api/operations/azure');
+      text('azure-state', runs === null ? 'Hãy đăng nhập và chọn workspace ở mục Kết nối Azure.'
+        : `Cập nhật lúc ${when(Date.now())} · tự làm mới mỗi ${refreshSeconds} giây`);
       const fingerprint = JSON.stringify(runs);
-      if (runFingerprints[source] !== fingerprint) {
-        updateRuns(source, runs);
-        runFingerprints[source] = fingerprint;
+      if (runFingerprint !== fingerprint) {
+        updateRuns(runs);
+        runFingerprint = fingerprint;
       }
     } catch (error) {
-      const message = source === 'training' && error.message === 'Unknown route.'
-        ? 'API huấn luyện chưa được tải. Hãy khởi động lại webapp.'
-        : error instanceof TypeError || error instanceof SyntaxError
-          ? 'Không lấy được dữ liệu mới từ nguồn.'
-          : error.message;
-      text(`${source}-state`, message);
+      text('azure-state', error instanceof TypeError || error instanceof SyntaxError
+        ? 'Không lấy được dữ liệu mới từ nguồn.' : error.message);
     } finally {
-      button.disabled = false;
+      reloadAzure.disabled = false;
     }
   }
 
-  timeWindow.onchange = () => {
-    if (!analytics.hidden) text('analytics-state', 'Tải lại số liệu cho khoảng thời gian vừa chọn.');
-    connect();
-  };
+  timeWindow.onchange = connect;
   connect();
-  refreshReview();
-  setInterval(refreshReview, 30000);
-  for (const source of Object.keys(refreshSeconds)) {
-    field(`reload-${source}`).onclick = () => refreshRuns(source);
-    refreshRuns(source);
-    setInterval(() => refreshRuns(source), refreshSeconds[source] * 1000);
-  }
+  reloadAzure.onclick = refreshRuns;
+  refreshRuns();
+  setInterval(refreshRuns, refreshSeconds * 1000);
 </script>
 </html>

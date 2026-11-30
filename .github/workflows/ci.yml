@@ -17,6 +17,8 @@ jobs:
           python-version: '3.11'
       - name: Compile source
         run: python -m compileall -q azure data_pipeline demo labeling modeling
+      - name: Prepare Label Studio fixture
+        run: python scripts/smoke_labeling.py prepare dataset
       - name: Build and start packaged app
         run: docker compose up --build -d --wait --wait-timeout 120
       - name: Check clean startup and packaged inference
@@ -57,7 +59,6 @@ jobs:
             python -c 'import json, sys; assert json.load(sys.stdin)["scored"] == 1'
       - name: Check packaged Label Studio workflow
         run: |
-          python scripts/smoke_labeling.py prepare dataset
           docker compose --profile review up -d --wait --wait-timeout 180
           python scripts/smoke_labeling.py check http://127.0.0.1:8081 --export dataset/fixture-review.json
           docker compose exec -T app python -m labeling.label_studio apply-reviews --manifest /app/dataset/MIDV2020_sample_5GB/manifest.csv --review-export /app/dataset/fixture-review.json --output /app/runs/fixture-reviewed.csv

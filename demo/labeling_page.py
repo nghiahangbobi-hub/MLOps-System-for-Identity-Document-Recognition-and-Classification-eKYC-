@@ -19,7 +19,9 @@ BATCHES = {
     "initial": ("Gán nhãn ban đầu", "labeling/tasks-initial.json"),
     "initial-supplement": ("Bổ sung nhãn 5 GB", "labeling/tasks-initial-supplement.json"),
     "glare": ("Ảnh lóa để bổ sung train", "labeling/glare-review/tasks-glare.json"),
+    "glare-midv5gb": ("Ảnh lóa để bổ sung train (bộ 5 GB)", "labeling/glare-review/tasks-midv5gb.json"),
 }
+RETRAIN_BATCHES = {"glare", "glare-midv5gb"}
 
 
 class LabelingPage:
@@ -38,6 +40,11 @@ class LabelingPage:
         return [{"id": key, "title": titles.get(key, title)} for key, (title, relative) in BATCHES.items()
                 if (self.dataset / relative).is_file()
                 or key == "initial" and (self.dataset / "MIDV2020_sample_5GB" / "manifest.csv").is_file()]
+
+    @staticmethod
+    def task_status(tasks):
+        return [{"id": image_id, "reviewed": any(completed_corrections(task.get("annotations", [])))}
+                for image_id, task in tasks.items()]
 
     def batch_file(self, key, relative):
         path = self.dataset / relative

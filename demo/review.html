@@ -5,26 +5,21 @@
 <title>Gán nhãn lại ảnh · eKYC</title>
 <link rel="stylesheet" href="/demo.css">
 <div class="shell">
-  <aside class="sidebar">
-    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">✓</span> eKYC</a>
-    <nav aria-label="Điều hướng chính">
-      <a href="/">Kiểm tra giấy tờ</a><a href="/monitoring">Vận hành</a><a href="/azure-setup">Kết nối Azure</a><a href="/review" aria-current="page">Gán nhãn lại ảnh</a>
-    </nav>
-  </aside>
-  <main>
+  {{navigation}}
+  <main id="main-content" tabindex="-1">
     <header class="heading">
       <div><h1>Gán nhãn lại ảnh</h1><p>Chọn loại giấy tờ và chất lượng thực tế của từng ảnh, rồi lưu nhãn vào Label Studio.</p></div>
       <span id="progress" class="blocks" role="status"></span>
     </header>
     <p id="status" role="status">Đang tải lô gán nhãn…</p>
-    <div class="grid split" id="work" hidden>
-      <section class="card">
+    <div class="grid split label-work" id="work" hidden>
+      <section class="card label-preview">
         <label for="task">Ảnh trong lô</label>
         <select id="task"></select>
         <img id="image" class="review-image" alt="Ảnh giấy tờ mô phỏng đang được duyệt">
         <p id="prediction"></p>
       </section>
-      <form class="card" id="review">
+      <form class="card label-fields" id="review">
         <h2>Nhãn do người kiểm tra xác nhận</h2>
         <p id="annotation"></p>
         <div class="message"><label for="label">Loại giấy tờ</label>

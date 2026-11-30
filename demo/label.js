@@ -5,6 +5,8 @@ const form = field('label-form');
 const submit = form.querySelector('[type=submit]');
 const documentType = field('document-type');
 const quality = field('quality');
+const retryBatch = field('retry-batch');
+const retrainBatches = new Set(['glare', 'glare-midv5gb']);
 let pending = [];
 let current;
 let imageUrl;
@@ -15,23 +17,24 @@ function updateApprovalButton() {
   field('train-reviewed').disabled = !canTrain || azureBusy;
 }
 
-async function request(action, data, binary = false) {
+async function request(action, data, binary = false, signal) {
   const response = await fetch('/api/label/' + action, {
     method: 'POST',
     headers: {'Content-Type': 'application/json', 'X-EKYC-Label': '1'},
-    body: JSON.stringify(data)
+    body: JSON.stringify(data),
+    signal
   });
   if (!response.ok) throw new Error((await response.json()).error);
   return binary ? response.blob() : response.json();
 }
 
-async function showNext() {
+async function showNext(signal) {
   current = pending[0];
   field('work').hidden = true;
   if (imageUrl) URL.revokeObjectURL(imageUrl);
   if (!current) return;
   const selection = {batch: batch.value, image_id: current.id};
-  const file = await request('image', selection, true);
+  const file = await request('image', selection, true, signal);
   if (batch.value !== selection.batch || current?.id !== selection.image_id) return;
   imageUrl = URL.createObjectURL(file);
   field('label-image').src = imageUrl;
@@ -41,7 +44,7 @@ async function showNext() {
   field('work').hidden = false;
 }
 
-async function loadBatch() {
+async function loadBatch(signal) {
   const selected = batch.value;
   current = null;
   field('work').hidden = true;
@@ -50,19 +53,21 @@ async function loadBatch() {
   canTrain = false;
   field('coverage').textContent = '';
   if (!selected) return;
-  message.textContent = 'Đang chuẩn bị tác vụ trong Label Studio…';
-  const tasks = await request('tasks', {batch: selected});
+  message.textContent = 'Đang chuẩn bị tác vụ trong Label Studio… Bạn có thể thử lại nếu hệ thống mất quá nhiều thời gian.';
+  const tasks = await request('tasks', {batch: selected}, false, signal);
   if (batch.value !== selected) return;
   pending = tasks.filter(task => !task.reviewed);
-  message.textContent = `Đã duyệt ${tasks.length - pending.length}/${tasks.length} ảnh.`;
+  const progress = tasks.length ? `Đã duyệt ${tasks.length - pending.length}/${tasks.length} ảnh.` : 'Lô này chưa có ảnh để gán nhãn.';
   field('export').disabled = pending.length === tasks.length;
   const train = field('train-reviewed');
-  train.textContent = selected === 'glare' ? 'Phê duyệt và huấn luyện lại' : 'Phê duyệt dữ liệu và huấn luyện lần đầu';
+  const retrain = retrainBatches.has(selected);
+  train.textContent = retrain ? 'Phê duyệt và huấn luyện lại' : 'Phê duyệt dữ liệu và huấn luyện lần đầu';
   train.hidden = tasks.length === 0;
-  canTrain = selected === 'glare' && pending.length === 0;
+  canTrain = retrain && pending.length === 0;
   updateApprovalButton();
-  if (selected !== 'glare') {
-    const coverage = await request('coverage', {batch: selected});
+  if (!retrain) {
+    message.textContent = 'Đang kiểm tra số lượng nhãn đã duyệt…';
+    const coverage = await request('coverage', {batch: selected}, false, signal);
     if (batch.value !== selected) return;
     canTrain = coverage.missing.length === 0 && pending.length === 0;
     updateApprovalButton();
@@ -70,7 +75,41 @@ async function loadBatch() {
       ? 'Còn thiếu nhãn đã duyệt: ' + coverage.missing.join(', ') + '.'
       : 'Manifest có đủ bốn nhãn chất lượng trong cả ba tập.';
   }
-  await showNext();
+  if (pending.length) message.textContent = 'Đang tải ảnh tiếp theo…';
+  await showNext(signal);
+  message.textContent = progress;
+  message.dataset.state = 'good';
+}
+
+async function loadWithRetry(action, errorMessage) {
+  batch.disabled = true;
+  retryBatch.hidden = true;
+  message.dataset.state = 'busy';
+  try {
+    await action(AbortSignal.timeout(60_000));
+  } catch {
+    message.dataset.state = 'bad';
+    message.textContent = errorMessage;
+    retryBatch.onclick = () => loadWithRetry(action, errorMessage);
+    retryBatch.hidden = false;
+  } finally {
+    batch.disabled = false;
+  }
+}
+
+function refreshBatch() {
+  return loadWithRetry(async signal => {
+    if (!batch.options.length) {
+      message.textContent = 'Đang tải danh sách lô ảnh…';
+      const batches = await request('batches', {}, false, signal);
+      batch.replaceChildren(...batches.map(row => new Option(row.title, row.id)));
+    }
+    if (batch.value) await loadBatch(signal);
+    else {
+      message.textContent = 'Chưa có lô gán nhãn.';
+      message.removeAttribute('data-state');
+    }
+  }, 'Chưa tải xong lô gán nhãn. Hãy thử tải lại tác vụ.');
 }
 
 function handle(action) {
@@ -79,6 +118,7 @@ function handle(action) {
     try {
       await action();
     } catch (error) {
+      message.dataset.state = 'bad';
       message.textContent = error.message;
     }
   };
@@ -89,7 +129,7 @@ documentType.addEventListener('change', () => {
   field('quality-field').hidden = outside;
   quality.required = !outside;
 });
-batch.addEventListener('change', handle(loadBatch));
+batch.addEventListener('change', refreshBatch);
 form.addEventListener('submit', handle(async () => {
   if (!current) return;
   submit.disabled = true;
@@ -98,7 +138,7 @@ form.addEventListener('submit', handle(async () => {
     const selected = batch.value;
     await request('save', {batch: selected, image_id: current.id, label: documentType.value,
       quality: quality.required ? quality.value : null});
-    if (batch.value === selected) await loadBatch();
+    if (batch.value === selected) await refreshBatch();
   } finally {
     submit.disabled = false;
     field('skip').disabled = false;
@@ -107,7 +147,13 @@ form.addEventListener('submit', handle(async () => {
 field('skip').addEventListener('click', handle(async () => {
   if (pending.length < 2) return;
   pending.push(pending.shift());
-  await showNext();
+  const progress = message.textContent;
+  await loadWithRetry(async signal => {
+    message.textContent = 'Đang tải ảnh tiếp theo…';
+    await showNext(signal);
+    message.textContent = progress;
+    message.dataset.state = 'good';
+  }, 'Không tải được ảnh tiếp theo. Hãy thử tải lại ảnh.');
 }));
 field('export').addEventListener('click', handle(async () => {
   const selected = batch.value;
@@ -120,7 +166,7 @@ field('export').addEventListener('click', handle(async () => {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }));
 field('train-reviewed').addEventListener('click', handle(async () => {
-  const initial = batch.value !== 'glare';
+  const initial = !retrainBatches.has(batch.value);
   const confirmation = initial ? 'Tải bộ dữ liệu 5 GB và manifest lên Azure rồi huấn luyện lần đầu?'
     : 'Đăng ký manifest đã duyệt và gửi một job huấn luyện lại trên Azure ML?';
   if (!window.confirm(confirmation)) return;
@@ -144,9 +190,4 @@ watchAzureStatus(state => {
   field('publication-status').dataset.state = state.state;
   field('training-progress').hidden = !(visible || state.state === 'ready');
 });
-handle(async () => {
-  const batches = await request('batches', {});
-  batch.replaceChildren(...batches.map(row => new Option(row.title, row.id)));
-  if (batches.length) await loadBatch();
-  else message.textContent = 'Chưa có lô gán nhãn.';
-})();
+refreshBatch();

@@ -2,14 +2,21 @@
 
 ## Gán nhãn trực tiếp trong eKYC
 
+Trên Linux, tạo thư mục `dataset/` bằng tài khoản của bạn trước lần
+khởi động Docker đầu tiên để có thể ghi bộ mẫu vào thư mục này.
+
 Chạy `docker compose -f compose.yaml -f compose.azure.yaml --profile review up --build -d --wait`
 rồi mở **Gán nhãn** trong webapp (`/label`). Đặt bộ mẫu và manifest ở
 `dataset/MIDV2020_sample_5GB/`. Nếu chưa có danh sách tác vụ ban đầu,
 webapp tự tạo từ manifest. Các lô bổ sung được phát hiện khi đã có
 `dataset/labeling/tasks-initial-supplement.json` hoặc
-`dataset/labeling/glare-review/tasks-glare.json`. Khi mở lô lần đầu, backend
-tạo tài khoản cục bộ và nhập lô vào Label Studio. Docker giữ tài khoản, dự án
-và nhãn qua các lần khởi động.
+`dataset/labeling/glare-review/tasks-glare.json` (bộ Azure cũ). Với bản 5 GB đã
+huấn luyện, tạo lô riêng tại `dataset/labeling/glare-review/tasks-midv5gb.json`
+bằng `labeling.label_studio make-tasks`. Dùng một CSV chọn lọc từ tập train
+trong manifest đã phê duyệt của job Azure, với `--dataset-root dataset/MIDV2020_sample_5GB`
+và `--media-root dataset`. Giữ nguyên ID và đường dẫn ảnh trong CSV.
+Khi mở lô lần đầu, backend tạo tài khoản cục bộ và nhập lô vào Label Studio.
+Docker giữ tài khoản, dự án và nhãn qua các lần khởi động.
 
 Sau khi duyệt, chọn **Tải JSON đã duyệt** và dùng file export với
 `labeling.label_studio apply-reviews` cùng manifest đã dùng để tạo lô.
@@ -161,14 +168,14 @@ vào lệnh chạy demo. `EKYC_LABEL_STUDIO_URL` mặc định là
 `http://127.0.0.1:8080`. Khi trình duyệt hỏi đăng nhập, nhập email và mật khẩu
 của tài khoản Label Studio có quyền trên dự án. Có thể đặt
 `EKYC_LABEL_STUDIO_EMAIL` và `EKYC_LABEL_STUDIO_PASSWORD` ở máy chủ để
-Monitoring đọc trạng thái lô.
+Webapp đọc trạng thái lô.
 
 Nếu chạy ở chế độ token, đặt `EKYC_LABEL_STUDIO_TOKEN` cho tài khoản ghi nhãn
 và thêm `EKYC_LABEL_STUDIO_TOKEN_TYPE=personal` nếu dùng PAT. Ở chế độ này,
 hộp thoại dùng `EKYC_REVIEW_USER` (mặc định `reviewer`) và
 `EKYC_REVIEW_PASSWORD` của demo.
 
-Mở [Vận hành → Duyệt ảnh](http://127.0.0.1:8081/review). Chọn ảnh, sửa nhãn
+Mở [Gán nhãn → Duyệt lại ảnh](http://127.0.0.1:8081/review). Chọn ảnh, sửa nhãn
 và bấm **Lưu nhãn**. Trang hiển thị ID annotation và tài khoản Label Studio
 ghi nhãn. Nếu ảnh mới vào
 hàng đợi sau khi tạo lô, tạo lô mới trước khi duyệt. Sau khi ghi nhãn xong,

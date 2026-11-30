@@ -1,4 +1,4 @@
-"""Submit and follow one new Azure ML training job per app process."""
+"""Submit requested Azure ML training jobs and resume explicitly configured jobs."""
 
 import json
 import logging
@@ -35,7 +35,8 @@ class AzureBoot:
             self.config = None
             self.state = {"state": "unconfigured", "error": "Cấu hình Azure chưa hợp lệ. Hãy chọn lại tài nguyên."}
         else:
-            self.state = {"state": "unconfigured" if self.config is None else "starting"}
+            state = "unconfigured" if self.config is None else "starting" if self.resume_job else "configured"
+            self.state = {"state": state}
 
     def read_config(self):
         if self.path.is_file():
@@ -69,11 +70,13 @@ class AzureBoot:
     def configure(self, data):
         config = self.validate(resolve(self.setup, data))
         with self.lock:
-            if self.worker is not None or self.state["state"] not in {"unconfigured", "needs_login"}:
-                raise ValueError("Lượt train của phiên này đã bắt đầu.")
-            if self.state["state"] == "needs_login" and self.config != config:
-                raise ValueError("Cấu hình đã được lưu cho lượt train này.")
+            if (self.worker is not None or self.state["state"] not in {"unconfigured", "configured", "failed", "ready"}
+                    or self.publication and self.publication["state"] == "publishing"):
+                raise ValueError("Hãy đợi thao tác Azure hiện tại kết thúc.")
             self.save_config(config)
+            self.resume_job = ""
+            self.job = f"ekyc-boot-{uuid4().hex}"
+            self.state = {"state": "starting", "job": self.job}
         self.start()
 
     def save_config(self, config):
@@ -105,7 +108,7 @@ class AzureBoot:
 
     def publish_reviewed(self, prepare):
         with self.lock:
-            if self.worker is not None or self.state["state"] not in {"unconfigured", "failed", "ready"}:
+            if self.worker is not None or self.state["state"] not in {"unconfigured", "configured", "failed", "ready"}:
                 raise ValueError("Hãy đợi job hiện tại kết thúc.")
             if self.publication and self.publication["state"] == "publishing":
                 raise ValueError("Dữ liệu đang được đăng ký trên Azure.")
@@ -132,7 +135,7 @@ class AzureBoot:
     def train_reviewed(self, config):
         config = self.validate(config)
         with self.lock:
-            if self.worker is not None or self.state["state"] not in {"unconfigured", "failed", "ready"}:
+            if self.worker is not None or self.state["state"] not in {"unconfigured", "configured", "failed", "ready"}:
                 raise ValueError("Job hiện tại chưa kết thúc.")
             self.save_config(config)
             self.resume_job = ""
@@ -150,7 +153,7 @@ class AzureBoot:
 
     def start(self):
         with self.lock:
-            if self.config is None or self.worker is not None or self.state["state"] not in {"unconfigured", "starting", "needs_login"}:
+            if self.config is None or self.worker is not None or self.state["state"] not in {"starting", "needs_login"}:
                 return
             self.state = {"state": "starting", "job": self.job}
             self.worker = Thread(target=self.run, args=(self.config.copy(),), daemon=True)

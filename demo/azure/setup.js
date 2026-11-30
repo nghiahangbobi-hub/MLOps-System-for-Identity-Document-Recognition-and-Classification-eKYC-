@@ -6,12 +6,20 @@ const device = byId('device');
 const subscription = byId('subscription');
 const resourceGroup = byId('resource-group');
 const workspace = byId('workspace');
+const modelJob = byId('model-job');
+const reuseForm = byId('reuse-model');
+const reuseButton = reuseForm.querySelector('button');
+const reuseFeedback = byId('reuse-feedback');
+const trainButton = byId('train').querySelector('button');
 const region = byId('region');
 const groups = new Map();
 const deleteSubscription = byId('delete-subscription');
 const deleteGroup = byId('delete-group');
 const deleteForm = byId('delete-resource-group');
 let inventory;
+let reusingModel = false;
+let requestingTraining = false;
+let bootState;
 
 async function request(action, data = {}) {
   const response = await fetch('/api/azure-setup/' + action, {
@@ -89,6 +97,7 @@ async function refreshCatalog() {
   fill(resourceGroup, Array.from(groups, ([key, group]) => [key, group.name]),
     groups.size ? 'Chọn Resource Group' : 'Chưa có Resource Group chứa workspace');
   fill(workspace, [], 'Chọn workspace');
+  resetJobs();
   fill(subscription, catalog.map(row => [row.id, row.name]), 'Chọn subscription');
   fill(deleteSubscription, catalog.map(row => [row.id, row.name]), 'Chọn subscription');
   fill(deleteGroup, [], 'Chọn Resource Group');
@@ -96,6 +105,7 @@ async function refreshCatalog() {
 }
 resourceGroup.addEventListener('change', () => {
   fill(workspace, groups.get(resourceGroup.value)?.workspaces || [], 'Chọn workspace');
+  resetJobs();
 });
 
 function selectedScope() {
@@ -104,10 +114,65 @@ function selectedScope() {
 }
 
 workspace.addEventListener('change', () => report(async () => {
+  resetJobs();
   if (!workspace.value) return;
-  await request('select-workspace', selectedScope());
+  const scope = selectedScope();
+  await request('select-workspace', scope);
   message.textContent = 'Đã kết nối workspace với trang Vận hành.';
+  try {
+    const jobs = await request('completed-jobs', scope);
+    if (workspace.value && JSON.stringify(selectedScope()) === JSON.stringify(scope)) {
+      byId('completed-jobs').replaceChildren(...jobs.map(job => new Option(job)));
+    }
+  } catch {
+    if (workspace.value && JSON.stringify(selectedScope()) === JSON.stringify(scope)) {
+      showReuseFeedback('Chưa tải được danh sách. Bạn vẫn có thể nhập tên job trực tiếp.', 'warn');
+    }
+  }
 }));
+
+function updateModelActions() {
+  modelJob.disabled = !workspace.value || reusingModel;
+  reuseButton.disabled = modelJob.disabled || !modelJob.value.trim() || requestingTraining;
+  trainButton.disabled = !workspace.value || reusingModel || requestingTraining
+    || !['unconfigured', 'configured', 'failed', 'ready'].includes(bootState);
+}
+
+function showReuseFeedback(text, state) {
+  reuseFeedback.textContent = text;
+  reuseFeedback.dataset.state = state;
+}
+
+function resetJobs() {
+  modelJob.value = '';
+  byId('completed-jobs').replaceChildren();
+  byId('reuse-predict').hidden = true;
+  showReuseFeedback('', '');
+  updateModelActions();
+}
+
+modelJob.addEventListener('input', updateModelActions);
+reuseForm.addEventListener('submit', async event => {
+  event.preventDefault();
+  if (reuseButton.disabled) return;
+  const data = {...selectedScope(), job: modelJob.value.trim()};
+  reusingModel = true;
+  workspace.disabled = resourceGroup.disabled = true;
+  updateModelActions();
+  byId('reuse-predict').hidden = true;
+  showReuseFeedback('Đang tải và kiểm tra bundle từ Azure…', 'busy');
+  try {
+    const {active} = await request('reuse-job', data);
+    showReuseFeedback('Đã kích hoạt: ' + active.name, 'good');
+    byId('reuse-predict').hidden = false;
+  } catch (error) {
+    showReuseFeedback(error.message, 'bad');
+  } finally {
+    reusingModel = false;
+    workspace.disabled = resourceGroup.disabled = false;
+    updateModelActions();
+  }
+});
 
 subscription.addEventListener('change', () => report(async () => {
   fill(region, [], 'Chọn region');
@@ -171,10 +236,22 @@ handleSubmit(deleteForm, 'Azure đang xóa workspace và Resource Group…', asy
   message.textContent = 'Azure đã xác nhận xóa Resource Group ' + result.group + '.';
 });
 
-handleSubmit(byId('train'), 'Đang tìm compute, dataset và manifest trong workspace…', async () => {
-  if (!resourceGroup.value || !workspace.value) throw new Error('Hãy chọn Resource Group và workspace.');
-  await request('configure-boot', selectedScope());
-  message.textContent = 'Đã lưu tài nguyên Azure cho các lần khởi động tiếp theo.';
+byId('train').addEventListener('submit', async event => {
+  event.preventDefault();
+  if (trainButton.disabled) return;
+  requestingTraining = true;
+  updateModelActions();
+  message.textContent = 'Đang tìm compute, dataset và manifest trong workspace…';
+  try {
+    const boot = await request('configure-boot', selectedScope());
+    bootState = boot.state;
+    message.textContent = 'Đã yêu cầu huấn luyện mô hình mới.';
+  } catch (error) {
+    message.textContent = error.message;
+  } finally {
+    requestingTraining = false;
+    updateModelActions();
+  }
 });
 handleSubmit(byId('create'), 'Azure đang tạo workspace. Quá trình này có thể mất vài phút…', async () => {
   const created = await request('create', {
@@ -187,13 +264,15 @@ handleSubmit(byId('create'), 'Azure đang tạo workspace. Quá trình này có 
 });
 report(status);
 watchAzureStatus(boot => {
+  bootState = boot.state;
+  updateModelActions();
   byId('boot-status').textContent = azureStatusText(boot);
   byId('boot-status').dataset.state = boot.state;
   byId('predict').hidden = boot.state !== 'ready';
-  byId('train').hidden = boot.configured || boot.state === 'publishing';
   byId('configured').hidden = !boot.configured;
   if (boot.resources) {
-    const {group, workspace: workspaceName, compute, source, manifest} = boot.resources;
-    byId('configured').textContent = [group, workspaceName, compute, source, manifest].join(' · ');
+    for (const key of ['group', 'workspace', 'compute', 'source', 'manifest']) {
+      byId('configured-' + key).textContent = boot.resources[key] || 'Chưa cấu hình';
+    }
   }
 });

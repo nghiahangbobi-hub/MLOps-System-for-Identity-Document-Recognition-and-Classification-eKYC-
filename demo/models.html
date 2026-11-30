@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mô hình · eKYC</title>
+<link rel="stylesheet" href="/demo.css">
+<div class="shell">
+  {{navigation}}
+  <main id="main-content" class="models-page" tabindex="-1">
+    <header class="heading">
+      <div><h1>Mô hình</h1><p>Kích hoạt một mô hình đã huấn luyện để kiểm tra ảnh ngay.</p></div>
+    </header>
+    <section class="model-status" aria-labelledby="active-model">
+      <div class="model-status-copy">
+        <h2 id="active-model">Mô hình đang dùng</h2>
+        <p id="model-name" role="status">Đang kiểm tra…</p>
+        <p id="model-detail"></p>
+      </div>
+      <a class="button primary" id="test-model" href="/" hidden>Kiểm tra ảnh</a>
+    </section>
+    <div class="grid split model-options model-library">
+      <section class="card model-option" aria-labelledby="local-model-title">
+        <div class="card-head panel-heading">
+          <h2 id="local-model-title">Bundle trên máy</h2>
+          <button class="button" type="button" id="refresh-models">Làm mới</button>
+        </div>
+        <p id="model-location">Đặt thư mục có <code>metadata.json</code> và <code>weights.pt</code> vào <code>artifacts/models/</code> trong repo.</p>
+        <form id="activate-model">
+          <label for="local-model">Bundle đã lưu</label>
+          <select id="local-model" aria-describedby="model-location" required disabled>
+            <option value="">Đang tải…</option>
+          </select>
+          <button class="button primary" type="submit" disabled>Kích hoạt bundle</button>
+        </form>
+        <p id="model-feedback" class="feedback" role="status"></p>
+      </section>
+      <section class="card model-option" aria-labelledby="azure-model-title">
+        <header class="panel-heading"><h2 id="azure-model-title">Job Azure đã hoàn tất</h2></header>
+        <p>Đăng nhập Azure, chọn workspace và nạp output <code>model_bundle</code> từ job đã hoàn tất.</p>
+        <div class="actions"><a class="button" href="/azure-setup">Chọn job trên Azure →</a></div>
+      </section>
+    </div>
+  </main>
+</div>
+<script src="/demo/models.js"></script>
