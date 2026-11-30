@@ -205,10 +205,14 @@ class AzureSetup:
             if len(candidates) != 1:
                 raise ValueError("Output model_bundle phải có đúng một cặp metadata.json và weights.pt.")
             bundle = self.root / job
-            bundle.mkdir()
+            if bundle.exists():
+                return activate(candidates[0])
+            staging = export / "local-bundle"
+            staging.mkdir()
+            for filename in ("metadata.json", "weights.pt"):
+                shutil.copyfile(candidates[0] / filename, staging / filename)
+            staging.rename(bundle)
             try:
-                for filename in ("metadata.json", "weights.pt"):
-                    shutil.copyfile(candidates[0] / filename, bundle / filename)
                 return activate(bundle)
             except Exception:
                 shutil.rmtree(bundle)

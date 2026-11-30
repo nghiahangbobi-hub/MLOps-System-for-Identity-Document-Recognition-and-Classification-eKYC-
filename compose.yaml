@@ -52,6 +52,7 @@ services:
     volumes:
       - "./Data:/app/Data:ro"
       - "${EKYC_DATASET_DIR:-./dataset}:/app/dataset:ro"
+      - "./artifacts/models:/app/models:ro"
       - "${EKYC_RUNS_STORAGE:-app-runs}:/app/runs"
     healthcheck:
       test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:${EKYC_APP_PORT:-8081}/api/monitoring', timeout=2).close()"]

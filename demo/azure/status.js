@@ -9,6 +9,7 @@ function azureStatusText(state) {
     loading: 'Đang tải bundle từ job đã hoàn tất.',
     ready: 'Mô hình đã sẵn sàng.',
     failed: state.error,
+    configured: 'Đã lưu cấu hình huấn luyện. Chọn thao tác bên dưới.',
     unconfigured: state.error || 'Chưa cấu hình huấn luyện.'
   };
   return [labels[state.state], state.job].filter(Boolean).join(' · ');

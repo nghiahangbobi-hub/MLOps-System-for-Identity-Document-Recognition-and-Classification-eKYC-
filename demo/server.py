@@ -13,6 +13,7 @@ import sqlite3
 import subprocess
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from threading import Lock
 from time import perf_counter, sleep
 from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlsplit
@@ -25,23 +26,41 @@ from demo.azure.boot import AzureBoot
 from demo.azure.setup import AzureSetup
 from demo.client import MAX_IMAGE_BYTES, ScoringError, encode_image, score
 from demo.monitoring import Monitoring, WINDOWS, azure_snapshot
+from demo.models import available_bundles
 from demo.labeling_page import LabelingPage
 from demo.operations import (
     LOG_SLOTS, azure_jobs, azure_log_command, github_runs, local_build_log, local_builds, local_run_log, local_runs, stream_logs,
 )
 from demo.review_queue import ReviewQueue
-from labeling.hitl import completed_corrections
 
 LOGGER = logging.getLogger("ekyc.demo")
 UPLOAD_TIMEOUT_SECONDS = 15
+PAGES = {"/": "index.html", "/monitoring": "monitoring.html", "/azure-setup": "azure_setup.html",
+         "/models": "models.html", "/label": "label.html", "/review": "review.html"}
 
 
-def activate_bundle(server, bundle):
+def render_page(path, *, review_enabled=False):
+    root = Path(__file__).parent
+    navigation = (root / "navigation.html").read_text(encoding="utf-8")
+    label_link = '<a href="/review">Gán nhãn lại ảnh</a>' if path == "/review" else '<a href="/label">Gán nhãn</a>'
+    navigation = navigation.replace("{{label_link}}", label_link)
+    navigation = navigation.replace(f'<a href="{path}">', f'<a href="{path}" aria-current="page">')
+    page = (root / PAGES[path]).read_text(encoding="utf-8").replace("{{navigation}}", navigation)
+    review_link = '<a class="button" href="/review">Duyệt lại ảnh</a>' if review_enabled else ""
+    return page.replace("{{review_link}}", review_link).encode()
+
+
+def activate_bundle(server, bundle, *, source, name, bundle_id=None):
     from modeling import score as model_score
 
-    metadata = model_score.load_bundle(bundle)
-    server.local_score = model_score.run
-    server.monitoring.threshold = metadata["confidence_threshold"]
+    with server.model_lock:
+        metadata = model_score.load_bundle(bundle)
+        if server.monitoring_threshold is None:
+            server.monitoring.threshold = metadata["confidence_threshold"]
+        server.local_score = model_score.run
+        server.active_model = {"source": source, "name": name, "id": bundle_id,
+                               "quality": metadata["has_quality_head"]}
+        server.model_error = ""
     return metadata
 
 
@@ -77,17 +96,17 @@ class Handler(BaseHTTPRequestHandler):
         if route.path == "/review" or route.path.startswith("/api/review/"):
             self.review_request(route.path)
             return
-        pages = {"/": "index.html", "/monitoring": "monitoring.html", "/azure-setup": "azure_setup.html",
-                 "/label": "label.html"}
-        if route.path in pages:
-            html = Path(__file__).with_name(pages[route.path]).read_bytes()
-            self.reply(200, html, "text/html; charset=utf-8")
+        if route.path in PAGES:
+            self.reply(200, render_page(route.path, review_enabled=self.server.review is not None),
+                       "text/html; charset=utf-8")
         elif route.path in {"/demo.css", "/demo/blocks.js", "/demo/azure/setup.js",
-                             "/demo/azure/status.js", "/demo/label.js"}:
+                             "/demo/azure/status.js", "/demo/label.js", "/demo/models.js"}:
             relative = route.path.removeprefix("/demo/") if route.path.startswith("/demo/") else "demo.css"
             asset = Path(__file__).parent / relative
             mime = "text/css" if asset.suffix == ".css" else "text/javascript"
             self.reply(200, asset.read_bytes(), f"{mime}; charset=utf-8")
+        elif route.path == "/api/model":
+            self.reply(200, json.dumps(self.model_status()).encode())
         elif route.path in {"/api/operations/azure", "/api/operations/github", "/api/operations/builds"}:
             source = route.path.rsplit("/", 1)[-1]
             self.operation_list({"azure": self.workspace_jobs, "github": github_runs, "builds": local_builds}[source])
@@ -139,7 +158,7 @@ class Handler(BaseHTTPRequestHandler):
 
             try:
                 if path == "/review" and not write:
-                    self.reply(200, Path(__file__).with_name("review.html").read_bytes(), "text/html; charset=utf-8")
+                    self.reply(200, render_page(path), "text/html; charset=utf-8")
                     return
                 if path == "/api/review/tasks":
                     if write:
@@ -374,7 +393,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         queue = getattr(self.server, "review_queue", None)
-        if self.path.startswith("/api/label/"):
+        if self.path.startswith("/api/models/"):
+            self.model_request(self.path.removeprefix("/api/models/"))
+        elif self.path.startswith("/api/label/"):
             self.label_request(self.path.rsplit("/", 1)[-1])
         elif self.path.startswith("/api/azure-setup/"):
             self.azure_setup(self.path.rsplit("/", 1)[-1])
@@ -408,62 +429,77 @@ class Handler(BaseHTTPRequestHandler):
             return False
         return True
 
-    def label_request(self, action):
-        if not self.local_operator_request("X-EKYC-Label", allow_body=True):
-            return
+    def operator_json(self, header):
+        if not self.local_operator_request(header, allow_body=True):
+            return None
         if self.headers.get_content_type() != "application/json":
             self.reply(415, b'{"error":"Expected application/json."}')
-            return
+            return None
         body = self.read_payload(4096, b'{"error":"Expected a small JSON request."}')
         if body is None:
+            return None
+        try:
+            data = json.loads(body)
+            if isinstance(data, dict):
+                return data
+        except (ValueError, RecursionError):
+            pass
+        self.reply(400, b'{"error":"Expected a JSON object."}')
+        return None
+
+    def model_status(self):
+        active = self.server.active_model
+        if active is None and os.getenv("EKYC_SCORING_URL", "").strip():
+            active = {"source": "endpoint", "name": "Endpoint dự đoán"}
+        return {"active": active, "error": self.server.model_error}
+
+    def model_request(self, action):
+        data = self.operator_json("X-EKYC-Model")
+        if data is None:
+            return
+        if action not in {"catalog", "activate"}:
+            self.reply(404, b'{"error":"Unknown model action."}')
+            return
+        try:
+            bundles = available_bundles(self.server.runs)
+            if action == "activate":
+                bundle_id = data.get("id")
+                if not isinstance(bundle_id, str) or bundle_id not in bundles:
+                    raise ValueError("Không tìm thấy bundle. Hãy làm mới danh sách rồi chọn lại.")
+                activate_bundle(self.server, bundles[bundle_id], source="local",
+                                name=bundle_id.split("/", 1)[1], bundle_id=bundle_id)
+            result = self.model_status()
+            if action == "catalog":
+                result["bundles"] = list(bundles)
+            self.reply(200, json.dumps(result).encode())
+        except (ImportError, OSError, RuntimeError, ValueError) as exc:
+            LOGGER.warning("Could not use local model: %s", exc)
+            error = str(exc) if isinstance(exc, ValueError) else "Không đọc được bundle. Kiểm tra hai tệp của mô hình."
+            self.reply(400, json.dumps({"error": error}).encode())
+
+    def label_request(self, action):
+        data = self.operator_json("X-EKYC-Label")
+        if data is None:
             return
         page = self.server.labeling_page
         try:
-            data = json.loads(body)
-            if not isinstance(data, dict):
-                raise ValueError("Yêu cầu không hợp lệ.")
             with page.lock:
                 if action == "batches":
-                    self.reply(200, json.dumps(page.batches()).encode())
-                    return
-                if action not in {"tasks", "image", "save", "export", "train", "coverage"}:
-                    self.reply(404, b'{"error":"Unknown labeling action."}')
-                    return
-                tasks = page.tasks(data["batch"])
-                if action == "image":
-                    content, mime = page.image(tasks[data["image_id"]])
-                    self.reply(200, content, mime)
-                    return
-                if action == "save":
-                    page.save(tasks[data["image_id"]], data["label"], data.get("quality"))
-                    result = {"saved": True}
-                elif action == "export":
-                    result = list(tasks.values())
+                    result = page.batches()
                 elif action == "coverage":
                     result = {"missing": reviewed_training.initial_coverage(page.dataset, page.initial_reviews())}
                 elif action == "train":
-                    if data["batch"] not in {"initial", "initial-supplement", "glare"} or data.get("confirmed") is not True:
+                    if data.get("confirmed") is not True:
                         raise ValueError("Hãy phê duyệt dữ liệu trước khi gửi job.")
-                    setup = self.server.azure_setup
-                    if setup is None or setup.login_status()["state"] != "connected":
-                        raise ValueError("Hãy đăng nhập qua Kết nối Azure trước.")
-                    initial = data["batch"] != "glare"
-                    reviewed = page.initial_reviews(require_complete=True) if initial else list(tasks.values())
-                    publisher = reviewed_training.publish_initial if initial else reviewed_training.publish
-                    boot = self.server.azure_boot
-
-                    def publish():
-                        if not setup.operation_lock.acquire(blocking=False):
-                            raise ValueError("Một thao tác Azure khác đang chạy. Hãy thử lại.")
-                        try:
-                            publisher(setup, boot, page.dataset, reviewed)
-                        finally:
-                            setup.operation_lock.release()
-
-                    result = boot.publish_reviewed(publish)
+                    result = reviewed_training.enqueue(
+                        self.server.azure_setup, self.server.azure_boot, page, data["batch"])
+                elif action in {"tasks", "image", "save", "export"}:
+                    result = self.label_task_action(page, action, data)
+                    if result is None:
+                        return
                 else:
-                    result = [{"id": image_id, "reviewed": any(completed_corrections(task.get("annotations", [])))}
-                              for image_id, task in tasks.items()]
+                    self.reply(404, b'{"error":"Unknown labeling action."}')
+                    return
                 self.reply(200, json.dumps(result).encode())
         except (KeyError, TypeError, ValueError, RecursionError) as exc:
             self.reply(400, json.dumps({"error": str(exc)}).encode())
@@ -471,8 +507,22 @@ class Handler(BaseHTTPRequestHandler):
             LOGGER.warning("Label Studio request failed (%s)", type(exc).__name__)
             self.reply(502, json.dumps({"error": "Không kết nối được Label Studio. Kiểm tra dịch vụ review và thử lại."}).encode())
 
+    def label_task_action(self, page, action, data):
+        tasks = page.tasks(data["batch"])
+        if action == "tasks":
+            return page.task_status(tasks)
+        if action == "export":
+            return list(tasks.values())
+        task = tasks[data["image_id"]]
+        if action == "image":
+            self.reply(200, *page.image(task))
+            return None
+        page.save(task, data["label"], data.get("quality"))
+        return {"saved": True}
+
     def azure_setup(self, action):
-        if not self.local_operator_request("X-EKYC-Azure-Setup", allow_body=True):
+        data = self.operator_json("X-EKYC-Azure-Setup")
+        if data is None:
             return
         setup = self.server.azure_setup
         if setup is None:
@@ -482,16 +532,7 @@ class Handler(BaseHTTPRequestHandler):
             message = "Hãy khởi động ứng dụng với compose.azure.yaml để bật Azure CLI."
             self.reply(503, json.dumps({"error": message}).encode())
             return
-        if self.headers.get_content_type() != "application/json":
-            self.reply(415, b'{"error":"Expected application/json."}')
-            return
-        body = self.read_payload(4096, b'{"error":"Expected a small JSON request."}')
-        if body is None:
-            return
         try:
-            data = json.loads(body)
-            if not isinstance(data, dict):
-                raise ValueError("Dữ liệu thiết lập không hợp lệ.")
             if action == "login":
                 result = setup.start_login()
             elif action == "logout":
@@ -512,7 +553,9 @@ class Handler(BaseHTTPRequestHandler):
                 result = setup.resource_groups(data)
             elif action == "group-inventory":
                 result = azure_workspace.inventory(setup, data)
-            elif action in {"create", "delete-group", "configure-boot"}:
+            elif action == "completed-jobs":
+                result = setup.completed_jobs(setup.scope(data))
+            elif action in {"create", "delete-group", "configure-boot", "reuse-job"}:
                 if not setup.operation_lock.acquire(blocking=False):
                     self.reply(409, b'{"error":"An Azure setup operation is already running."}')
                     return
@@ -522,6 +565,15 @@ class Handler(BaseHTTPRequestHandler):
                     elif action == "delete-group":
                         result = azure_workspace.delete(setup, data, self.detach_azure_group)
                         setup.forget_group(setup.subscription(data), result["group"])
+                    elif action == "reuse-job":
+                        scope = setup.scope(data)
+                        job = setup.name(data, "job")
+                        info = setup.command("ml", "job", "show", *scope, "--name", job)
+                        if info.get("status") != "Completed" or "model_bundle" not in (info.get("outputs") or {}):
+                            raise ValueError("Hãy chọn job đã hoàn tất có output model_bundle.")
+                        setup.load_job_bundle(scope, job, lambda bundle: activate_bundle(
+                            self.server, bundle, source="azure", name=job))
+                        result = self.model_status()
                     else:
                         self.server.azure_boot.configure(data)
                         setup.select_workspace(data)
@@ -539,9 +591,14 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(502, json.dumps({"error": "Thiết lập Azure chưa thành công. Kiểm tra quyền, quota hoặc bundle."}).encode())
 
     def detach_azure_group(self, subscription, group):
+        job = self.server.azure_boot.job
         if self.server.azure_boot.detach_group(subscription, group):
-            self.server.local_score = None
-            self.server.monitoring.threshold = 0.7
+            with self.server.model_lock:
+                active = self.server.active_model
+                if active and active["source"] == "azure" and active["name"] == job:
+                    self.server.local_score = self.server.active_model = None
+                    if self.server.monitoring_threshold is None:
+                        self.server.monitoring.threshold = 0.7
 
     def submit_azure(self):
         if not self.local_operator_request("X-EKYC-Azure-Approval"):
@@ -589,20 +646,11 @@ class Handler(BaseHTTPRequestHandler):
         headers = {}
         try:
             body = encode_image(image)
-            azure_boot = getattr(self.server, "azure_boot", None)
-            if azure_boot is not None:
-                boot = azure_boot.snapshot(include_publication=False)
-                if boot["configured"] and boot["state"] != "ready":
-                    raise ScoringError(
-                        "Mô hình của phiên này chưa sẵn sàng. Xem tiến độ tại Kết nối Azure.",
-                        status=503,
-                    )
             local_score = getattr(self.server, "local_score", None)
             if local_score is None:
                 if not os.getenv("EKYC_SCORING_URL", "").strip():
                     raise ScoringError(
-                        "Chưa cấu hình mô hình dự đoán. Đặt EKYC_MODEL_BUNDLE hoặc EKYC_SCORING_URL "
-                        "trong .env rồi khởi động lại ứng dụng.",
+                        "Chưa có mô hình dự đoán. Mở Mô hình để kích hoạt bundle.",
                         status=503,
                     )
                 result = score(body)
@@ -721,18 +769,10 @@ def main():
             reviewer = os.getenv("EKYC_REVIEW_USER", "reviewer")
             auth = b"Basic " + b64encode(f"{reviewer}:{password}".encode())
     try:
-        local_score = None
-        threshold = 0.7
         cli = shutil.which(os.getenv("EKYC_AZ_CLI", "az"))
         azure_setup = AzureSetup(cli, args.monitoring_db.parent) if cli else None
-        azure_boot = AzureBoot(azure_setup, lambda bundle: activate_bundle(server, bundle)) if azure_setup else None
-        bundle = args.model_bundle if azure_boot is None or not azure_boot.snapshot()["configured"] else None
-        if bundle is not None:
-            from modeling import score as model_score
-
-            metadata = model_score.load_bundle(bundle)
-            local_score = model_score.run
-            threshold = metadata["confidence_threshold"]
+        azure_boot = AzureBoot(azure_setup, lambda bundle: activate_bundle(
+            server, bundle, source="azure", name=azure_boot.job)) if azure_setup else None
         if args.review_batch is not None:
             from demo.review import Review
 
@@ -751,14 +791,18 @@ def main():
                                      args.review_audit_manifest)
             if live_review.audit.keys() & queue.allowlist.keys():
                 raise ValueError("The review-only allowlist must be separate from training images.")
-        if args.monitoring_threshold is not None:
-            threshold = args.monitoring_threshold
-        monitoring = Monitoring(args.monitoring_db, threshold)
+        monitoring = Monitoring(args.monitoring_db, 0.7 if args.monitoring_threshold is None
+                                else args.monitoring_threshold)
     except (ImportError, OSError, RuntimeError, ValueError, sqlite3.Error) as exc:
         parser.error(str(exc))
     logging.basicConfig(level=logging.INFO)
     with ThreadingHTTPServer((args.host, args.port), Handler) as server:
-        server.local_score = local_score
+        server.local_score = None
+        server.active_model = None
+        server.model_error = ""
+        server.model_lock = Lock()
+        server.monitoring_threshold = args.monitoring_threshold
+        server.runs = args.monitoring_db.parent
         server.azure_setup = azure_setup
         server.azure_boot = azure_boot
         server.review_queue = queue
@@ -768,6 +812,12 @@ def main():
         server.monitoring = monitoring
         server.label_studio_url = args.label_studio_public_url or args.label_studio_url
         server.labeling_page = LabelingPage(args.label_studio_url, args.monitoring_db.parent, Path("dataset"))
+        if args.model_bundle is not None:
+            try:
+                activate_bundle(server, args.model_bundle, source="local", name=args.model_bundle.name)
+            except (ImportError, OSError, RuntimeError, ValueError) as exc:
+                LOGGER.warning("Could not load configured model bundle: %s", exc)
+                server.model_error = "Không nạp được bundle trong EKYC_MODEL_BUNDLE. Hãy chọn lại mô hình."
         LOGGER.info("Demo listening on http://%s:%d", args.host, server.server_port)
         if server.azure_boot is not None:
             azure_setup.on_login = server.azure_boot.start

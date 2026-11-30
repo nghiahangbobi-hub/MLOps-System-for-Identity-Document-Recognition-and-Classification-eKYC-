@@ -143,17 +143,18 @@ def apply_reviews(manifest: Path, review_export: Path, output: Path) -> dict[str
     kept = []
     excluded = 0
     for row in rows:
-        status = reviews.get(row["image_id"], row["quality_status"])
-        if status == "Outside_Scope":
+        choice = reviews.get(row["image_id"])
+        if choice == "Outside_Scope":
             excluded += 1
-        else:
-            updated = {**row, "quality_status": status}
-            if row["image_id"] in reviews:
-                updated["quality_source"] = "reviewed"
-            kept.append(updated)
+            continue
+        if choice is not None:
+            row = {**row, "quality_status": choice, "quality_source": "reviewed"}
+        kept.append(row)
     with TemporaryDirectory(dir=output.parent) as temp:
         staging = Path(temp) / "manifest.csv"
-        fields = tuple(dict.fromkeys(key for row in (*rows, *kept) for key in row))
+        fields = list(rows[0]) if rows else []
+        if "quality_source" not in fields and any("quality_source" in row for row in kept):
+            fields.append("quality_source")
         write_manifest(staging, kept, fields=fields or None)
         staging.replace(output)
     labeled = sum(bool(row["quality_status"]) for row in kept)

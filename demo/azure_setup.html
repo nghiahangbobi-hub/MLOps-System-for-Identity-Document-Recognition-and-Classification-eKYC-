@@ -5,12 +5,9 @@
 <title>Kết nối Azure · eKYC</title>
 <link rel="stylesheet" href="/demo.css">
 <div class="shell">
-  <aside class="sidebar">
-    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">✓</span> eKYC</a>
-    <nav aria-label="Điều hướng chính"><a href="/">Kiểm tra giấy tờ</a><a href="/monitoring">Vận hành</a><a href="/azure-setup" aria-current="page">Kết nối Azure</a><a href="/label">Gán nhãn</a></nav>
-  </aside>
+  {{navigation}}
   <main class="azure-page">
-    <header class="heading"><div><h1>Kết nối Azure</h1><p>Huấn luyện một mô hình mới trên Azure Machine Learning mỗi lần khởi động.</p></div></header>
+    <header class="heading"><div><h1>Kết nối Azure</h1><p>Dùng lại mô hình từ một job đã hoàn tất hoặc bắt đầu huấn luyện mới.</p></div></header>
     <section class="card">
       <div class="card-head">
         <div><h2>Tài khoản Azure</h2><p id="message" role="status" aria-live="polite"></p></div>
@@ -25,16 +22,42 @@
       <p id="boot-status" class="job-status" role="status" aria-live="polite"></p>
     </section>
     <div class="grid split" id="options" hidden>
-      <section class="card">
-        <h2>Cấu hình huấn luyện</h2>
-        <p id="configured" hidden></p>
-        <form id="train">
-          <p><label>Resource Group <select id="resource-group" required></select></label></p>
-          <p><label>Workspace <select id="workspace" required></select></label></p>
-          <button type="submit" class="button primary">Bắt đầu huấn luyện</button>
-        </form>
+      <section class="card azure-model-flow" aria-labelledby="azure-workspace-title">
+        <h2 id="azure-workspace-title">Workspace Azure ML</h2>
+        <div class="grid split model-fields">
+          <label>Resource Group <select id="resource-group"></select></label>
+          <label>Workspace <select id="workspace"></select></label>
+        </div>
+        <div class="grid split model-options">
+          <section class="model-option azure-action" aria-labelledby="reuse-title">
+            <h3 id="reuse-title">Dùng lại mô hình</h3>
+            <p>Chọn job đã hoàn tất có output <code>model_bundle</code>.</p>
+            <form id="reuse-model">
+              <label for="model-job">Tên job Azure ML</label>
+              <input id="model-job" list="completed-jobs" maxlength="90" autocomplete="off" required disabled>
+              <datalist id="completed-jobs"></datalist>
+              <button class="button primary" type="submit" disabled>Nạp mô hình từ job</button>
+            </form>
+            <p id="reuse-feedback" class="feedback" role="status"></p>
+            <a class="button" href="/" id="reuse-predict" hidden>Kiểm tra ảnh →</a>
+          </section>
+          <section class="model-option azure-action" aria-labelledby="train-title">
+            <h3 id="train-title">Huấn luyện mô hình mới</h3>
+            <p>Gửi job mới bằng compute và dữ liệu có phiên bản trong workspace.</p>
+            <form id="train">
+              <button type="submit" class="button" disabled>Bắt đầu huấn luyện</button>
+            </form>
+            <dl id="configured" class="config-list" hidden>
+              <div><dt>Resource group</dt><dd id="configured-group"></dd></div>
+              <div><dt>Workspace</dt><dd id="configured-workspace"></dd></div>
+              <div><dt>Compute</dt><dd id="configured-compute"></dd></div>
+              <div><dt>Dataset</dt><dd id="configured-source"></dd></div>
+              <div><dt>Manifest</dt><dd id="configured-manifest"></dd></div>
+            </dl>
+          </section>
+        </div>
       </section>
-      <details class="card">
+      <details class="card resource-controls">
         <summary>Tạo workspace mới</summary>
         <p>Azure có thể tạo thêm Storage và các tài nguyên liên quan, có thể phát sinh chi phí.</p>
         <form id="create">
@@ -46,7 +69,7 @@
           <button type="submit" class="button">Tạo workspace</button>
         </form>
       </details>
-      <details class="card">
+      <details class="card resource-controls">
         <summary>Kiểm tra và xóa Resource Group</summary>
         <p>Xóa vĩnh viễn các Azure ML Workspace và mọi tài nguyên trong nhóm đã chọn.</p>
         <form id="inspect-group">

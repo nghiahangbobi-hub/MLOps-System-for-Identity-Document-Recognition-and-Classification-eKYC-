@@ -15,7 +15,9 @@ Mở http://127.0.0.1:8081. Cùng lệnh này dựng image từ mã nguồn hi�
 
 Webapp khởi động từ bản clone mới với Docker quản lý dữ liệu chạy trong volume `app-runs`. Nếu đã có kết quả trong thư mục `runs/` trên máy hoặc muốn thao tác trực tiếp với các file đầu ra, tạo thư mục đó rồi đặt `EKYC_RUNS_STORAGE=./runs` trong `.env` trước khi khởi động. Trên Linux, khi dùng thư mục trên máy, đặt `EKYC_CONTAINER_USER` theo UID:GID có quyền ghi vào thư mục. Image dùng `linux/amd64`, nên máy ARM cần bật giả lập amd64.
 
-Để dự đoán, cấu hình một bundle đã huấn luyện hoặc endpoint từ xa. Với bundle trên máy, lưu bundle dưới `./runs/`, đặt `EKYC_RUNS_STORAGE=./runs` và trỏ `EKYC_MODEL_BUNDLE` tới bundle dưới `/app/runs/`. Với endpoint từ xa, đặt `EKYC_SCORING_URL` và các biến xác thực trong `.env`. Có thể sao chép `.env.example` để bắt đầu. Xem [hướng dẫn Label Studio](labeling/README.md) để bật profile `review` và thiết lập dự án.
+Để dùng bundle đã huấn luyện, đặt thư mục chứa `metadata.json` và `weights.pt` trong `./artifacts/models/`. Mở **Mô hình → Bundle trên máy**, chọn bundle rồi bấm **Kích hoạt bundle**. Trang này cũng tìm bundle trong `/app/runs` của app. Thư mục `./artifacts/models/` nằm trên máy và giữ bundle qua `docker compose down -v`.
+
+Để tự nạp một bundle khi khởi động, đặt `EKYC_MODEL_BUNDLE=/app/models/<tên-thư-mục>` trong `.env`. Với endpoint từ xa, đặt `EKYC_SCORING_URL` và các biến xác thực. Có thể sao chép `.env.example` để bắt đầu. Xem [hướng dẫn Label Studio](labeling/README.md) để bật profile `review` và thiết lập dự án.
 
 Nếu đã huấn luyện trên Azure ML, khởi động phiên bản có Azure CLI bằng một lệnh:
 
@@ -23,8 +25,10 @@ Nếu đã huấn luyện trên Azure ML, khởi động phiên bản có Azure 
 docker compose -f compose.yaml -f compose.azure.yaml up --build --force-recreate -d --wait
 ```
 
-Mở **Kết nối Azure**, đăng nhập Microsoft nếu phiên Azure chưa còn hiệu lực,
-chọn **Resource Group** và **Workspace**, rồi bấm **Bắt đầu huấn luyện**.
+Mở **Kết nối Azure**, đăng nhập Microsoft và chọn **Resource Group** và
+**Workspace**. Để dùng mô hình đã huấn luyện, chọn hoặc nhập tên job đã
+hoàn tất có output `model_bundle`, rồi bấm **Nạp mô hình từ job**.
+Để chạy một lượt mới, bấm **Bắt đầu huấn luyện**.
 Ứng dụng tìm compute và cặp dataset/manifest có phiên bản từ job eKYC đã
 hoàn tất gần nhất trong workspace. Job cũ cung cấp thông tin cấu hình cho
 job mới. Nếu chưa có job tương thích, ứng dụng tìm các asset
@@ -37,9 +41,9 @@ Cấu hình cụ thể cũng có thể được cấp qua `.env` bằng `AZ_SUBS
 `AZ_RESOURCE_GROUP`, `AZ_WORKSPACE`, `EKYC_AZURE_COMPUTE`,
 `EKYC_AZURE_MANIFEST` và `EKYC_AZURE_DATASET` hoặc `EKYC_AZURE_ARCHIVE`.
 
-Backend gửi đúng một job mới cho mỗi lần tiến trình khởi động, gồm restart hoặc recreate container. Job dùng cùng tài nguyên và phiên bản dữ liệu đã lưu. Khi job hoàn tất và xuất bundle, webapp tự nạp mô hình của lần chạy đó. Xem mã job và tiến độ trong **Kết nối Azure**. Phiên Azure CLI và cấu hình được lưu qua restart bằng Docker volumes, và ứng dụng yêu cầu đăng nhập lại nếu phiên Azure hết hạn. Lệnh `docker compose build` chỉ dựng image. Dùng lệnh `up` trên để tạo container mới ngay cả khi image được lấy từ cache.
+Job huấn luyện mới được gửi khi có yêu cầu từ giao diện. Khi job hoàn tất và xuất bundle, webapp tự nạp mô hình của lần chạy đó. Xem mã job và tiến độ trong **Kết nối Azure**. Có thể đặt `EKYC_AZURE_RESUME_JOB` cùng cấu hình Azure để tiếp tục theo dõi một job cụ thể khi khởi động. Phiên Azure CLI và cấu hình được lưu qua restart bằng Docker volumes. Ứng dụng yêu cầu đăng nhập lại khi phiên Azure hết hạn hoặc volume bị xóa.
 
-Lượt chạy trước vẫn tiếp tục trên Azure nếu container khởi động lại giữa chừng. Mỗi lần khởi động có thể phát sinh chi phí compute. Nếu chưa có workspace, có thể dùng **Tạo workspace mới** để tạo tài nguyên sau khi xác nhận.
+Job đang chạy tiếp tục trên Azure khi container khởi động lại giữa chừng. Nếu chưa có workspace, có thể dùng **Tạo workspace mới** để tạo tài nguyên sau khi xác nhận.
 
 Để dọn môi trường Azure cũ, mở **Kiểm tra và xóa Resource Group** trong
 **Kết nối Azure**, xem danh sách tài nguyên và nhập lại tên nhóm. Ứng dụng
@@ -104,15 +108,6 @@ Bundle của bộ chạy thử nằm ở `"$run/clips-model"` và dùng được
 
 ## 2. Huấn luyện và đánh giá
 
-Trong webapp cục bộ, mở **Vận hành → Huấn luyện baseline cục bộ → Chạy baseline** để chẩn đoán trên manifest gốc.
-Chạy webapp bằng môi trường Python có `modeling/requirements.txt` và chuẩn bị
-`Data/MIDV2020_sample_5GB` cùng các manifest trong `Data/splits/` như bước 1.
-Trang vận hành hiển thị tiến độ, log và kết quả test. Mỗi lượt lưu bản sao
-manifest, log, MLflow và bundle mới trong `runs/training/<id>/`. Trọng số
-khởi tạo ImageNet được lưu đệm trong `runs/torch-cache/`. Lượt huấn luyện giữ
-nguyên mô hình đang phục vụ và các lượt trước. Nếu webapp được khởi động lại
-trong khi tiến trình huấn luyện vẫn chạy, lịch sử và log tiếp tục cập nhật.
-
 Với bộ đã giải nén từ bước 1, so sánh hai cấu hình trên validation, khóa
 lựa chọn rồi đánh giá test. Lần đầu cần tải trọng số ImageNet.
 
@@ -154,8 +149,8 @@ Mở [demo](http://127.0.0.1:8081) và gửi JPEG hoặc PNG mô phỏng tối �
 Chọn [Vận hành](http://127.0.0.1:8081/monitoring) trong menu để xem 20
 lượt dự đoán gần nhất và các chỉ số trong 15 phút, 1 giờ hoặc 24 giờ.
 Demo đẩy sự kiện mới qua SSE và lưu lịch sử dự đoán trong SQLite.
-Từ trang Vận hành, mở **Duyệt ảnh** để ghi nhãn qua Label Studio ngay trên
-cổng 8081. Xem [cấu hình lô duyệt và tài khoản](labeling/README.md#duyệt-trong-webapp).
+Khi đã cấu hình lô duyệt, mở **Gán nhãn → Duyệt lại ảnh** để ghi nhãn
+qua Label Studio. Xem [cấu hình lô duyệt và tài khoản](labeling/README.md#duyệt-trong-webapp).
 
 Để xem job Azure ML và log, đăng nhập Azure CLI có extension `ml`, cấp quyền
 đọc workspace rồi export `AZ_SUBSCRIPTION`, `AZ_RESOURCE_GROUP` và `AZ_WORKSPACE`
@@ -169,7 +164,7 @@ Danh sách Azure tự làm mới mỗi 30 giây. Khi chạy bằng Docker, cấu
 docker compose -f compose.yaml -f compose.azure.yaml up --build -d --wait
 ```
 
-Nếu phiên đăng nhập hết hạn, chạy `docker compose -f compose.yaml -f compose.azure.yaml exec app az login --use-device-code`. Xem [hướng dẫn Azure](azure/README.md) để cấu hình Log Analytics.
+Nếu phiên đăng nhập hết hạn, chạy `docker compose -f compose.yaml -f compose.azure.yaml exec app az login --use-device-code`.
 
 Xem [hàng đợi duyệt và huấn luyện lại](labeling/README.md) hoặc
 [triển khai Azure ML](azure/README.md).
