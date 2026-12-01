@@ -10,11 +10,11 @@ FROM base AS app
 RUN install -d -o 1000 -g 1000 /app/runs
 COPY azure/ azure/
 COPY data_pipeline/ data_pipeline/
-COPY demo/ demo/
 COPY labeling/ labeling/
 COPY modeling/ modeling/
+COPY webapp/ webapp/
 
-CMD ["python", "-m", "demo.server", "--host", "0.0.0.0"]
+CMD ["python", "-m", "webapp.server", "--host", "0.0.0.0"]
 
 FROM base AS azure-cli
 ENV PATH=/opt/azure-cli/bin:$PATH AZURE_EXTENSION_DIR=/opt/azure-extensions

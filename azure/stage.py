@@ -33,7 +33,9 @@ def main():
 def modeling_sources():
     for file in sorted(MODELING.rglob("*.py")):
         relative = file.relative_to(MODELING)
-        if (any(part.startswith(".") for part in relative.parts) or file.match("test_*.py")
+        # The webapp and benchmark use the client. Azure jobs run the model.
+        if (relative == Path("scoring_client.py") or any(part.startswith(".") for part in relative.parts)
+                or file.match("test_*.py") or file.match("*_test.py")
                 or not file.is_file() or file.is_symlink()):
             continue
         yield file, relative

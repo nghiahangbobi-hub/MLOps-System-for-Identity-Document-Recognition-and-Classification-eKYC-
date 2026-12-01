@@ -9,7 +9,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import quote
 
-from data_pipeline.images import validate_jpeg
+from data_pipeline.images import MAX_IMAGE_BYTES, validate_jpeg
 from data_pipeline.manifest import REVIEW_LABELS, read_manifest, write_manifest
 
 
@@ -168,8 +168,6 @@ def apply_reviews(manifest: Path, review_export: Path, output: Path) -> dict[str
 
 
 def write_allowlist(manifest, dataset_root, output):
-    from demo.client import MAX_IMAGE_BYTES
-
     root = dataset_root.resolve(strict=True)
     entries = []
     for row in read_manifest(manifest):

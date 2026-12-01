@@ -49,7 +49,7 @@ Các lệnh tiếp theo dùng manifest sẵn có trong `Data/splits/`. Nếu v�
 docker compose run --rm app python -m labeling.label_studio make-tasks --manifest /app/Data/splits/manifest.csv --dataset-root /app/Data/MIDV2020_sample_5GB --media-root /app/Data/MIDV2020_sample_5GB --per-group 3 --output /app/runs/assignment13/labeling/tasks.json
 ```
 
-Danh sách lấy tối đa ba giấy tờ khác nhau theo mỗi tổ hợp split, loại và nguồn ảnh. Đặt `EKYC_REVIEW_MEDIA=./Data/MIDV2020_sample_5GB` trong `.env`, bật profile `review`, mở Label Studio ở cổng đã cấu hình và nhập `tasks.json` vào dự án dùng [quality.xml](labeling/quality.xml). Media của bộ này nằm trong các thư mục nguồn như `/label-studio/media/photo/images`. Tham khảo [quy trình Label Studio](labeling/README.md) để thiết lập Local Files. Nhập ảnh bổ sung nếu thiếu nhãn chất lượng trong một split. Người duyệt gán nhãn theo ảnh thực tế và lưu bản xuất JSON, ảnh chụp dự án và bằng chứng chấp thuận.
+Danh sách lấy tối đa ba giấy tờ khác nhau theo mỗi tổ hợp split, loại và nguồn ảnh. Đặt `EKYC_REVIEW_MEDIA=./Data/MIDV2020_sample_5GB` trong `.env`, chạy `docker compose up -d --wait`, rồi mở Label Studio ở cổng đã cấu hình và nhập `tasks.json` vào dự án dùng [quality.xml](labeling/quality.xml). Media của bộ này nằm trong các thư mục nguồn như `/label-studio/media/photo/images`. Tham khảo [quy trình Label Studio](labeling/README.md) để thiết lập Local Files. Nhập ảnh bổ sung nếu thiếu nhãn chất lượng trong một split. Người duyệt gán nhãn theo ảnh thực tế và lưu bản xuất JSON, ảnh chụp dự án và bằng chứng chấp thuận.
 
 ```console
 docker compose run --rm app python -m labeling.label_studio apply-reviews --manifest /app/Data/splits/manifest.csv --review-export /app/runs/assignment13/labeling/reviews.json --output /app/runs/assignment13/labeling/reviewed-v1.csv
@@ -80,6 +80,14 @@ docker compose run --rm app python -m modeling.workflow check-release --run /app
 Với job Azure, tải thư mục `evidence` và kiểm tra kết quả tương tự. Triển khai deployment thử ở 0% lưu lượng và gọi đích danh deployment. Đo bằng ảnh mô phỏng đại diện, lưu JSON gồm p50, p95, max, lỗi và số yêu cầu vượt 3 giây. Chỉ chuyển lưu lượng khi benchmark qua và đã xem kết quả dự đoán mẫu. [Lệnh staging và benchmark](azure/README.md#3-triển-khai-và-kiểm-tra)
 
 ## 4. Giám sát và duyệt lại
+
+Đặt `EKYC_REVIEW_INTAKE=1` và chạy Compose với `compose.azure.yaml`. Khi
+webapp báo **Cần duyệt**, bấm **Gửi duyệt** và xác nhận đây là ảnh giấy tờ
+mô phỏng mới. Mở tác vụ trong dự án Label Studio chung rồi lưu loại giấy
+tờ và chất lượng. Webapp kiểm tra nhãn mỗi phút và tự gửi job cho các ảnh
+đã gán nhãn hợp lệ. Ảnh mới chỉ vào tập train. Webapp giữ các manifest có
+phiên bản, loại ảnh trùng theo SHA-256 và tiếp tục theo dõi job sau khi khởi
+động lại. Workspace cần có bộ ảnh, manifest có SHA-256 và quyền ghi Blob.
 
 Theo dõi tỷ lệ điểm phân loại dưới ngưỡng, lỗi và độ trễ. Sau khi endpoint mới gửi diagnostic logs, đặt tên endpoint đó trong `.env` và bỏ chế độ log lịch sử. Một điểm phân loại cao vẫn có thể đi kèm dự đoán sai. Người dùng có thể báo sai cả với ảnh điểm cao nếu ảnh thuộc allowlist tập train.
 

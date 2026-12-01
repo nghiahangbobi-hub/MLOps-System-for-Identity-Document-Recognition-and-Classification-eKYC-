@@ -117,6 +117,25 @@ trên các ảnh có nhãn đã duyệt. Xem `archive-summary.json` trong output
 
 ## 3. Triển khai và kiểm tra
 
+Với Docker Compose Azure, đặt `EKYC_AZURE_AUTO_DEPLOY=1`, `AZ_ENDPOINT` và
+`EKYC_AZURE_ENDPOINT_SKU` trong `.env` trước khi khởi động webapp. Khi job mà
+webapp đang theo dõi hoàn tất, ứng viên qua kiểm tra phát hành sẽ được cập
+nhật vào deployment `blue` trên cùng URL. Webapp gọi thử endpoint sau cập
+nhật và khôi phục phiên bản trước nếu kiểm tra thất bại. Deployment dùng
+một VM tính phí và có thể gián đoạn khi cập nhật.
+
+Với job đã hoàn tất và workspace đã chọn trên webapp, có thể phát hành thủ công.
+
+```bash
+docker compose -f compose.yaml -f compose.azure.yaml exec -T app \
+  python -m webapp.azure.endpoint --job "$job" --endpoint "$AZ_ENDPOINT" \
+  --instance-type "$AZ_INSTANCE_TYPE"
+```
+
+Để webapp gọi endpoint ngay khi khởi động, đặt `EKYC_SCORING_URL` và
+`EKYC_SCORING_KEY`. Để trống `EKYC_SCORING_DEPLOYMENT` để đi theo lưu lượng
+của endpoint khi đổi slot.
+
 Để kiểm thử một ứng viên chưa đạt cổng phát hành, dùng
 `quality-staging.yml` với model đã đăng ký và endpoint thử nghiệm có sẵn.
 Deployment này giữ 0% traffic và bật `EKYC_FORCE_REVIEW=1`. Gọi đích danh
@@ -159,13 +178,13 @@ export EKYC_SCORING_URL=$(az ml online-endpoint show "${workspace[@]}" \
 export EKYC_SCORING_KEY=$(az ml online-endpoint get-credentials "${workspace[@]}" \
   --name "$AZ_ENDPOINT" --query primaryKey -o tsv)
 export EKYC_SCORING_DEPLOYMENT=blue
-python -m demo.server --port 8081
+python -m webapp.server --port 8081
 ```
 
-Trong menu demo, chọn **Vận hành** để xem số liệu. Để bật số liệu Azure,
+Trong menu webapp, chọn **Vận hành** để xem số liệu. Để bật số liệu Azure,
 cấu hình diagnostic logs theo phần Monitoring bên dưới. Sau đó đặt
 `EKYC_LOG_ANALYTICS_WORKSPACE` thành **Workspace ID** (GUID), export `AZ_ENDPOINT`
-và `EKYC_SCORING_DEPLOYMENT` (mặc định `blue`) trước khi chạy demo.
+và `EKYC_SCORING_DEPLOYMENT` (mặc định `blue`) trước khi chạy webapp.
 Nút **Tải tỷ lệ độ tin cậy thấp** dùng Azure CLI đã đăng nhập và có quyền đọc workspace.
 
 Mở http://127.0.0.1:8081, gửi ảnh và kiểm tra dự đoán cùng trạng thái HTTP. Đặt `MOCK_IMAGE` là đường dẫn ảnh, `CLIENT_LOCATION` là vị trí thực của máy đo. Đo riêng với lưu lượng trình duyệt và lưu JSON kết quả.
@@ -177,7 +196,7 @@ python -m azure.benchmark --runs 100 --client-location "$CLIENT_LOCATION" \
 
 Xem dự đoán mẫu và `staging-benchmark.json` trước khi chuyển lưu lượng.
 Benchmark trả mã lỗi nếu bất kỳ lượt đo nào thất bại hoặc vượt 3 giây.
-Mở lại demo với cấu hình mới nếu tiến trình trước đó còn chạy.
+Khởi động lại webapp để nạp cấu hình mới.
 
 ```bash
 az ml online-endpoint update "${workspace[@]}" --name "$AZ_ENDPOINT" --traffic "blue=100"
