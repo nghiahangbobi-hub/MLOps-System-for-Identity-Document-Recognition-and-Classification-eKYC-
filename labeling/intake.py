@@ -6,7 +6,7 @@ from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from data_pipeline.images import validate_jpeg
+from data_pipeline.images import MAX_IMAGE_BYTES, validate_jpeg
 from data_pipeline.manifest import read_manifest, write_manifest
 from data_pipeline.midv2020 import document_label
 from data_pipeline.multisource import CAPTURE, DOMAINS
@@ -36,8 +36,8 @@ def prepare(source_root, image, dataset_root, manifest, output):
 
     validate_jpeg(source)
     with source.open("rb") as stream:
-        data = stream.read(8 * 1024 * 1024 + 1)
-    if not 0 < len(data) <= 8 * 1024 * 1024:
+        data = stream.read(MAX_IMAGE_BYTES + 1)
+    if not 0 < len(data) <= MAX_IMAGE_BYTES:
         raise ValueError("The image must fit the webapp's 8 MiB upload limit")
     digest = sha256(data).hexdigest()
     root = dataset_root.resolve(strict=True)

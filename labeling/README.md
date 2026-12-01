@@ -5,7 +5,7 @@
 Trên Linux, tạo thư mục `dataset/` bằng tài khoản của bạn trước lần
 khởi động Docker đầu tiên để có thể ghi bộ mẫu vào thư mục này.
 
-Chạy `docker compose -f compose.yaml -f compose.azure.yaml --profile review up --build -d --wait`
+Chạy `docker compose up --build -d --wait`
 rồi mở **Gán nhãn** trong webapp (`/label`). Đặt bộ mẫu và manifest ở
 `dataset/MIDV2020_sample_5GB/`. Nếu chưa có danh sách tác vụ ban đầu,
 webapp tự tạo từ manifest. Các lô bổ sung được phát hiện khi đã có
@@ -15,26 +15,23 @@ huấn luyện, tạo lô riêng tại `dataset/labeling/glare-review/tasks-midv
 bằng `labeling.label_studio make-tasks`. Dùng một CSV chọn lọc từ tập train
 trong manifest đã phê duyệt của job Azure, với `--dataset-root dataset/MIDV2020_sample_5GB`
 và `--media-root dataset`. Giữ nguyên ID và đường dẫn ảnh trong CSV.
-Khi mở lô lần đầu, backend tạo tài khoản cục bộ và nhập lô vào Label Studio.
-Docker giữ tài khoản, dự án và nhãn qua các lần khởi động.
+Các lô dùng chung project **eKYC · Gán nhãn**. Khi mở lô hoặc bấm **Mở Label Studio**, webapp gộp các project eKYC cũ vào project chung, sao lưu task và annotation trong `runs/label-studio-backup/`, rồi đánh dấu project nguồn **Đã gộp** sau khi đối chiếu. Dùng cột `batches` để nhận biết lô của từng task.
 
 Sau khi duyệt, chọn **Tải JSON đã duyệt** và dùng file export với
 `labeling.label_studio apply-reviews` cùng manifest đã dùng để tạo lô.
 Trang này phục vụ bản Compose cục bộ, với cổng webapp chỉ mở trên loopback.
 
-## Kết nối thư mục ảnh cho từng dự án
+## Thư mục ảnh
 
-Sau khi tạo dự án, mở **Settings → Cloud Storage → Add Source Storage → Local Files**. Thêm từng thư mục con được tác vụ sử dụng, chẳng hạn `/label-studio/media/clips/images` hoặc `/label-studio/media/photo/images`. Với bộ MIDV nhiều nguồn, thêm cả `clips`, `photo`, `scan_rotated`, `scan_upright` và `templates` theo mẫu `/label-studio/media/<nguồn>/images`.
+Compose mặc định gắn `./dataset` vào `/label-studio/media`. Webapp đăng ký Local Files cho các thư mục con được task tham chiếu. Khi dùng thư mục khác, cấu hình `EKYC_REVIEW_MEDIA` để các đường dẫn ảnh hiện có tiếp tục mở được.
 
-Chọn chế độ **Tasks** và lưu nguồn. Khi đã nhập `tasks.json`, mở lại một tác vụ để kiểm tra ảnh. Cài đặt này phải được thực hiện riêng cho mỗi dự án gán nhãn hoặc duyệt trực tiếp.
+## Duyệt trực tiếp từ webapp
 
-## Duyệt trực tiếp từ demo
+Nếu đã cấu hình `EKYC_LIVE_REVIEW_PROJECT`, webapp gộp dự án cũ này vào project chung và chuyển các tác vụ cần duyệt vào đó. Đặt `EKYC_LABEL_STUDIO_PROJECT` khi muốn chọn một project eKYC có sẵn làm project chung. Gắn cùng thư mục ảnh qua `EKYC_REVIEW_MEDIA` và `EKYC_REVIEW_DATASET_ROOT` rồi cấu hình allowlist như bên dưới.
 
-Tạo dự án Label Studio với [hitl.xml](hitl.xml). Điền ID dự án vào `EKYC_LIVE_REVIEW_PROJECT` và thông tin tài khoản dự án vào `EKYC_LABEL_STUDIO_EMAIL` và `EKYC_LABEL_STUDIO_PASSWORD` trong `.env` cục bộ. Gắn cùng thư mục ảnh qua `EKYC_REVIEW_MEDIA` và `EKYC_REVIEW_DATASET_ROOT` rồi cấu hình allowlist như bên dưới.
+Webapp tạo hoặc mở lại tác vụ khi ảnh trong allowlist có trạng thái **Cần duyệt**, hoặc khi người dùng bấm **Báo dự đoán sai**. Tác vụ mở trực tiếp trong Label Studio để chọn `Passport`, `ID_Card` hoặc `Outside_Scope`, sau đó chọn chất lượng nếu ảnh thuộc phạm vi. Dùng allowlist CSV riêng trong `EKYC_REVIEW_AUDIT_MANIFEST` cho ảnh chỉ dùng đối chiếu. Hai allowlist phải chứa các ảnh khác nhau.
 
-Demo tạo hoặc mở lại tác vụ khi ảnh trong allowlist có trạng thái **Cần duyệt**, hoặc khi người dùng bấm **Báo dự đoán sai**. Tác vụ mở trực tiếp trong Label Studio để chọn `Passport`, `ID_Card` hoặc `Outside_Scope`, sau đó chọn chất lượng nếu ảnh thuộc phạm vi. Dùng allowlist CSV riêng trong `EKYC_REVIEW_AUDIT_MANIFEST` cho ảnh chỉ dùng đối chiếu. Hai allowlist phải chứa các ảnh khác nhau.
-
-## Khởi động Label Studio
+## Khởi động Label Studio riêng lẻ
 
 Đặt `media_root` thành đường dẫn tuyệt đối của dataset khi gán nhãn ban đầu,
 hoặc thư mục `batch` khi duyệt dự đoán. Chạy container ở terminal riêng.
@@ -83,7 +80,7 @@ Mỗi bản xuất được áp dụng như một snapshot đầy đủ trên ma
 
 ## Đưa dự đoán vào hàng đợi
 
-Khởi động [API suy luận](../README.md#3-chạy-api-và-demo) trước.
+Khởi động [API suy luận](../README.md#chạy-suy-luận-cục-bộ) trước.
 Ví dụ sau dùng đầu ra từ bộ MIDV đã giải nén. Đổi đường dẫn theo lần chạy.
 
 ```bash
@@ -111,13 +108,13 @@ PYCODE
 
 ```bash
 export EKYC_SCORING_URL=http://127.0.0.1:5002/score
-python -m demo.server --monitoring-threshold "${EKYC_MONITORING_THRESHOLD:-0.7}" \
+python -m webapp.server --monitoring-threshold "${EKYC_MONITORING_THRESHOLD:-0.7}" \
   --review-queue "$work/queue" \
   --review-manifest "$work/allowlist.csv" \
   --review-dataset-root "$dataset"
 ```
 
-Mở [demo cục bộ](http://127.0.0.1:8081), chọn ảnh mô phỏng trong manifest và gửi dự đoán. Khi API trả `needs_review=true`, demo lưu ảnh và dự đoán vào hàng đợi. Nút **Báo dự đoán sai** thêm lý do báo sai. Các lần gửi cùng ảnh dùng chung sự kiện theo SHA-256. Có thể thử lại khi lỗi ghi hàng đợi. Sau khi khởi động lại demo, gửi dự đoán mới để lấy mã báo sai hiện hành. Sự kiện đã lưu vẫn còn.
+Mở [webapp cục bộ](http://127.0.0.1:8081), chọn ảnh mô phỏng trong manifest và gửi dự đoán. Khi API trả `needs_review=true`, webapp lưu ảnh và dự đoán vào hàng đợi. Nút **Báo dự đoán sai** thêm lý do báo sai. Các lần gửi cùng ảnh dùng chung sự kiện theo SHA-256. Có thể thử lại khi lỗi ghi hàng đợi. Sau khi khởi động lại webapp, gửi dự đoán mới để lấy mã báo sai hiện hành. Sự kiện đã lưu vẫn còn.
 
 ## Chuyển lô ảnh sang Label Studio
 
@@ -164,7 +161,7 @@ Lưu ID của lần huấn luyện, mã phiên bản, hash manifest và số m�
 Webapp dùng lô đã tạo và dự án Label Studio đã nhập tác vụ theo các bước trên.
 Sau khi cấu hình hàng đợi và máy chủ chấm điểm như trên, bổ sung
 `--review-batch "$work/batch" --label-studio-project "$project_id"`
-vào lệnh chạy demo. `EKYC_LABEL_STUDIO_URL` mặc định là
+vào lệnh chạy webapp. `EKYC_LABEL_STUDIO_URL` mặc định là
 `http://127.0.0.1:8080`. Khi trình duyệt hỏi đăng nhập, nhập email và mật khẩu
 của tài khoản Label Studio có quyền trên dự án. Có thể đặt
 `EKYC_LABEL_STUDIO_EMAIL` và `EKYC_LABEL_STUDIO_PASSWORD` ở máy chủ để
@@ -173,7 +170,7 @@ Webapp đọc trạng thái lô.
 Nếu chạy ở chế độ token, đặt `EKYC_LABEL_STUDIO_TOKEN` cho tài khoản ghi nhãn
 và thêm `EKYC_LABEL_STUDIO_TOKEN_TYPE=personal` nếu dùng PAT. Ở chế độ này,
 hộp thoại dùng `EKYC_REVIEW_USER` (mặc định `reviewer`) và
-`EKYC_REVIEW_PASSWORD` của demo.
+`EKYC_REVIEW_PASSWORD` của webapp.
 
 Mở [Gán nhãn → Duyệt lại ảnh](http://127.0.0.1:8081/review). Chọn ảnh, sửa nhãn
 và bấm **Lưu nhãn**. Trang hiển thị ID annotation và tài khoản Label Studio

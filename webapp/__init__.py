@@ -1,0 +1,1 @@
+"""eKYC web application."""

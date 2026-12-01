@@ -13,7 +13,8 @@ from time import perf_counter
 from uuid import uuid4
 from urllib.parse import urlsplit
 
-from demo.client import MAX_IMAGE_BYTES, ScoringError, encode_image, score
+from data_pipeline.images import MAX_IMAGE_BYTES
+from modeling.scoring_client import ScoringError, encode_image, score
 
 SCORING_SLA_MS = 3000
 
