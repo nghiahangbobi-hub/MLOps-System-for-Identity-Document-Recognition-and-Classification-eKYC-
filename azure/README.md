@@ -1,5 +1,38 @@
 # Triển khai trên Azure ML
 
+## Web demo công khai trên Azure Container Apps
+
+Web dự đoán dùng `azure/Dockerfile.web` và entry point `webapp.public`.
+Giao diện gọi Azure ML từ máy chủ; đặt `EKYC_SCORING_URL`,
+`EKYC_SCORING_KEY` và `EKYC_SCORING_DEPLOYMENT=quality-staging`.
+Khóa được cấu hình bằng Container Apps secret. Entry point công khai chỉ
+phục vụ trang dự đoán, hai asset giao diện, `/api/model`, `/healthz` và
+`POST /predict`; các route quản trị trả 404.
+
+Bản công khai chưa lưu ảnh thành tác vụ Label Studio và không có nút
+**Gửi duyệt**. Cờ `needs_review` chỉ biểu thị kết quả cần người xác nhận.
+Để dùng luồng duyệt trên máy local, chạy app cùng Label Studio bằng Compose,
+đặt `EKYC_REVIEW_INTAKE=1` trong `.env`; nút xuất hiện khi dự đoán cần duyệt.
+Ảnh đã thử trên web Azure cần được đưa lại từ ảnh gốc vào app local.
+Luồng này chưa được kiểm chứng bằng một vòng gán nhãn và retrain mới trong
+lần kiểm thử demo ngày 05/12/2026.
+
+Triển khai demo hiện có trong `rg-ekyc-demo`: ứng dụng `ekyc-web-demo`,
+môi trường `cae-ekyc-web-demo`, danh tính `id-ekyc-web-demo` được cấp
+`AcrPull` trên registry hiện có. Cấu hình scale là 0–1 replica,
+0,25 vCPU và 0,5 GiB RAM. Các VM của Azure ML endpoint vẫn được tính
+phí độc lập với việc web giảm về 0 replica.
+
+Để cập nhật web bằng mã hiện tại, đăng nhập Azure CLI đúng subscription,
+mở Docker Desktop rồi chạy từ PowerShell:
+
+```powershell
+.\azure\update-web.ps1
+```
+
+Script build/push image và cập nhật ứng dụng đã có, giữ cấu hình secret và
+endpoint. Hướng dẫn bên dưới dành cho dữ liệu, huấn luyện và Azure ML endpoint.
+
 Chạy từ thư mục gốc bằng Bash, trong môi trường Python ở [README](../README.md).
 Cần Azure CLI, workspace Azure ML sẵn có và quyền đọc/ghi Blob cho người tải
 lên. Danh tính chạy job cần quyền đọc dữ liệu. Các lệnh minh họa dùng

@@ -1,0 +1,12 @@
+FROM python:3.11-slim
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+WORKDIR /app
+RUN pip install --no-cache-dir pillow==11.3.0
+COPY azure/ azure/
+COPY data_pipeline/ data_pipeline/
+COPY labeling/ labeling/
+COPY modeling/ modeling/
+COPY webapp/ webapp/
+USER 1000:1000
+EXPOSE 8081
+CMD ["python", "-m", "webapp.public"]
