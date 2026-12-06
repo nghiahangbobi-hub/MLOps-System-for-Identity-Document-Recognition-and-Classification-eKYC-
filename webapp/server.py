@@ -76,6 +76,14 @@ POST_ACTIONS = {
     "/api/azure-setup/": azure.azure_setup,
 }
 
+PUBLIC_DEMO_POST = {
+    "/predict", "/report", "/review-intake", "/api/models/catalog",
+    *("/api/label/" + action for action in
+      ("intake-status", "batches", "project", "coverage", "tasks", "image", "export")),
+    *("/api/azure-setup/" + action for action in
+      ("status", "boot", "catalog", "locations", "groups", "group-inventory", "completed-jobs")),
+}
+
 
 def render_page(path, *, review_enabled=False):
     navigation = (ROOT / "assets/navigation.html").read_text(encoding="utf-8")
@@ -161,6 +169,11 @@ class Handler(BaseHTTPRequestHandler):
         expected = getattr(self.server, "cloud_auth", None)
         if expected is None or compare_digest(self.headers.get("Authorization", "").encode(), expected):
             return True
+        if getattr(self.server, "cloud_public_demo", False):
+            if self.command == "GET" or self.path in PUBLIC_DEMO_POST:
+                return True
+            self.reply_json(403, {"error": "Thao tác thay đổi cấu hình, nhãn hoặc huấn luyện chỉ dành cho người quản trị."})
+            return False
         self.reply_json(401, {"error": "Cloud sign-in required."}, headers={
             "WWW-Authenticate": 'Basic realm="eKYC Cloud", charset="UTF-8"'
         })
@@ -344,6 +357,7 @@ def main():
     with ThreadingHTTPServer((args.host, args.port), Handler) as server:
         server.cloud_origin = cloud_origin
         server.cloud_auth = cloud_auth
+        server.cloud_public_demo = bool(cloud_origin) and os.getenv("EKYC_PUBLIC_DEMO") == "1"
         server.cloud_additional_origins = cloud_additional_origins
         server.local_score = None
         server.active_model = None

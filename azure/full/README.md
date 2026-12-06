@@ -8,9 +8,12 @@ Không đặt SQLite trên SMB và không dùng filesystem tạm của Container
 ## Phạm vi và bảo vệ truy cập
 
 - Web chạy `webapp.server`, có đầy đủ trang dự đoán, mô hình, gán nhãn,
-  giám sát và kết nối Azure. Cloud mode yêu cầu đăng nhập HTTP Basic qua HTTPS.
-- Label Studio ở cùng hostname, cổng HTTPS 8443; có bảo vệ tại gateway và
-  tài khoản Label Studio riêng. Cổng nội bộ 8080/8081 không mở ra Internet.
+  giám sát và kết nối Azure. `EKYC_PUBLIC_DEMO=1` mở các trang, dự đoán và
+  Gửi duyệt trực tiếp qua HTTPS, không hỏi đăng nhập web.
+- Label Studio ở cùng hostname, cổng HTTPS 8443, chỉ dùng tài khoản Label Studio
+  riêng; không có hộp thoại Basic tại gateway. Cổng 8080/8081 không mở ra Internet.
+- Các API thay đổi nhãn, mô hình, cấu hình và tạo job vẫn yêu cầu thông tin
+  quản trị trong Authorization; khách nhận 403, không bị bật hộp thoại đăng nhập.
 - NSG cho phép 80 (cấp/gia hạn chứng chỉ), 443 và 8443. SSH chỉ cho IP quản trị.
 - Managed Identity riêng có Reader trên resource group, Contributor trên
   workspace ML, Storage Blob Data Contributor trên storage chứa dữ liệu,

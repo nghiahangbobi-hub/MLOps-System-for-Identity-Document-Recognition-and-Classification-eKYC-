@@ -93,6 +93,26 @@ class CloudBoundaries(unittest.TestCase):
         self.assertEqual(result[0], 200)
         self.server.review_intake.status.assert_called_once()
 
+    def test_public_demo_opens_pages_and_status_without_challenge(self):
+        self.server.cloud_public_demo = True
+        for path in ['/', '/label', '/models', '/azure-setup', '/monitoring', '/api/model']:
+            status, headers, _ = self.request(path, auth=False)
+            self.assertEqual(status, 200, path)
+            self.assertNotIn('WWW-Authenticate', headers)
+        self.assertEqual(self.request('/api/label/intake-status', method='POST', auth=False,
+                                     origin='https://cloud.example.test')[0], 200)
+
+    def test_public_demo_cannot_start_jobs_or_change_configuration(self):
+        self.server.cloud_public_demo = True
+        for path in ['/api/label/intake-train', '/api/label/train', '/api/label/save',
+                     '/api/azure-setup/create', '/api/azure-setup/configure-boot',
+                     '/api/azure-setup/delete-group', '/api/azure-setup/reuse-job',
+                     '/api/operations/training', '/api/operations/azure/submit', '/api/models/activate']:
+            status, headers, _ = self.request(path, method='POST', auth=False)
+            self.assertEqual(status, 403, path)
+            self.assertNotIn('WWW-Authenticate', headers)
+        self.server.review_intake.sync.assert_not_called()
+
     def test_cross_origin_and_unknown_host_rejected(self):
         for origin,host in [("https://evil.example", "cloud.example.test"),
                             ("https://cloud.example.test", "evil.example")]:
