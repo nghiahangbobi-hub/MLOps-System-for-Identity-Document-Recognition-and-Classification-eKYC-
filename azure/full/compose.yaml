@@ -42,6 +42,7 @@ services:
     env_file: ./studio.env
     environment:
       LABEL_STUDIO_HOST: https://${EKYC_FULL_HOST}:8443
+      CSRF_TRUSTED_ORIGINS: https://${EKYC_FULL_HOST}:8443
       LABEL_STUDIO_LOCAL_FILES_SERVING_ENABLED: "true"
       LABEL_STUDIO_LOCAL_FILES_DOCUMENT_ROOT: /label-studio/media
       LABEL_STUDIO_DISABLE_SIGNUP_WITHOUT_LINK: "true"

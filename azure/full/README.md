@@ -12,6 +12,8 @@ Không đặt SQLite trên SMB và không dùng filesystem tạm của Container
   Gửi duyệt trực tiếp qua HTTPS, không hỏi đăng nhập web.
 - Label Studio ở cùng hostname, cổng HTTPS 8443, chỉ dùng tài khoản Label Studio
   riêng; không có hộp thoại Basic tại gateway. Cổng 8080/8081 không mở ra Internet.
+  `CSRF_TRUSTED_ORIGINS` chỉ cho origin HTTPS cổng 8443 của Label Studio,
+  để form đăng nhập hoạt động sau reverse proxy mà vẫn giữ kiểm tra CSRF.
 - Các API thay đổi nhãn, mô hình, cấu hình và tạo job vẫn yêu cầu thông tin
   quản trị trong Authorization; khách nhận 403, không bị bật hộp thoại đăng nhập.
 - NSG cho phép 80 (cấp/gia hạn chứng chỉ), 443 và 8443. SSH chỉ cho IP quản trị.
