@@ -224,7 +224,8 @@ class AzureBoot:
             if not self.update("loading"):
                 return
             metadata = self.setup.load_job_bundle(scope, job_name, self.activate)
-            self.update("ready", quality=metadata["has_quality_head"])
+            self.update("ready", quality=metadata["has_quality_head"],
+                        activated=os.getenv("EKYC_AZURE_AUTO_ACTIVATE", "1") != "0")
         except (ImportError, OSError, KeyError, TypeError, RuntimeError, ValueError) as exc:
             LOGGER.exception("Azure boot training failed")
             self.update("failed", error=str(exc))

@@ -5,6 +5,9 @@ from io import BytesIO
 import logging
 from os import replace
 from pathlib import Path
+import os
+import json
+from datetime import datetime, timezone
 import re
 import secrets
 from tempfile import NamedTemporaryFile
@@ -31,6 +34,8 @@ class ReviewIntake:
         self.public_base = public_base.rstrip("/")
         self.key = secrets.token_bytes(32)
         self.checked = None
+        self.auto_train = os.getenv("EKYC_REVIEW_AUTO_TRAIN", "1") == "1"
+        self.summary = {"received": 0, "reviewed": 0, "outside": 0}
 
     def receipt(self, image, prediction):
         return sign_receipt(self.key, sha256(image).hexdigest(), prediction)
@@ -90,11 +95,13 @@ class ReviewIntake:
             task = self.dispatch(image, project, tasks, self.uploaded(tasks))
         return f"{self.public_base}/projects/{project}/data?task={int(task['id'])}"
 
-    def sync(self, boot):
+    def candidates(self):
         images = sorted(path for path in self.root.glob("*") if FILE.fullmatch(path.name))
         if not images:
-            return
+            self.summary = {"received": 0, "reviewed": 0, "outside": 0}
+            return {}
         candidates = {}
+        outside = 0
         with self.page.lock:
             project = self.page.project()
             tasks = list(shared_project.tasks(self.page.call, project))
@@ -112,23 +119,55 @@ class ReviewIntake:
                     label, quality = labels.pop()
                     if label != OUTSIDE:
                         candidates[image.stem] = (image, label, quality)
+                    else:
+                        outside += 1
+        self.summary = {"received": len(images), "reviewed": len(candidates), "outside": outside}
+        return candidates
+
+    def status(self):
+        self.candidates()
+        return dict(self.summary, auto_train=self.auto_train)
+
+    def sync(self, boot, *, approved=False):
+        candidates = self.candidates()
+        if not self.auto_train and not approved:
+            return
         if not candidates or boot is None:
+            if approved:
+                raise ValueError("Chưa có ảnh intake được người duyệt xác nhận nhãn hợp lệ.")
             return
         state = boot.snapshot()
         config = state["resources"]
         if (not config or config["mode"] != "folder"
                 or state["state"] not in {"configured", "ready", "failed", "publication_failed"}):
+            if approved:
+                raise ValueError("Cần cấu hình bộ ảnh, manifest đã duyệt và chờ job hiện tại kết thúc.")
             return
         check = (config["subscription"], config["group"], config["workspace"], config["manifest"], candidates)
         if check == self.checked or boot.setup.login_status()["state"] != "connected":
+            if approved:
+                raise ValueError("Nhãn này đã gửi huấn luyện hoặc Managed Identity chưa kết nối Azure.")
             return
 
         def publish():
             with boot.setup.operation_lock:
-                publish_intake(boot.setup, boot, config, candidates)
+                if approved:
+                    audit = {"approved_at_utc": datetime.now(timezone.utc).isoformat(),
+                             "operator": os.getenv("EKYC_WEB_USERNAME", "local-operator"),
+                             "base_manifest": config["manifest"],
+                             "images": [{"sha256": digest, "label": label, "quality": quality}
+                                        for digest, (_image, label, quality) in sorted(candidates.items())]}
+                    contents = json.dumps(audit, ensure_ascii=False, sort_keys=True).encode()
+                    folder = self.root / "approvals"
+                    folder.mkdir(parents=True, exist_ok=True)
+                    (folder / (sha256(contents).hexdigest() + ".json")).write_bytes(contents)
+                result = publish_intake(boot.setup, boot, config, candidates)
+                if approved and result is None:
+                    boot.publication_step("Nhãn đã có trong tập train; huấn luyện lại phiên bản hiện có theo phê duyệt, không thêm ảnh trùng.")
+                    boot.train_reviewed(config)
                 self.checked = check
 
-        boot.publish_reviewed(publish)
+        return boot.publish_reviewed(publish)
 
     def run(self, boot):
         while True:

@@ -1,0 +1,14 @@
+{$EKYC_FULL_HOST} {
+    header Strict-Transport-Security "max-age=86400"
+    reverse_proxy app:8081
+}
+
+https://{$EKYC_FULL_HOST}:8443 {
+    header Strict-Transport-Security "max-age=86400"
+    basic_auth {
+        {$EKYC_WEB_USERNAME} {$EKYC_WEB_PASSWORD_HASH}
+    }
+    reverse_proxy label-studio:8080 {
+        header_up -Authorization
+    }
+}

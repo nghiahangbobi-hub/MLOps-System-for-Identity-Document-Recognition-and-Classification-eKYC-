@@ -1,0 +1,7 @@
+:8081 {
+    @health path /healthz
+    respond @health "ok" 200
+    reverse_proxy https://{$EKYC_FULL_HOST} {
+        header_up Host {$EKYC_FULL_HOST}
+    }
+}

@@ -100,7 +100,17 @@ def label_request(request, action):
     page = request.server.labeling_page
     try:
         with page.lock:
-            if action == "batches":
+            if action in {"intake-status", "intake-train"}:
+                intake = request.server.review_intake
+                if intake is None:
+                    raise ValueError("Chưa bật tiếp nhận ảnh cần duyệt.")
+                if action == "intake-status":
+                    result = intake.status()
+                else:
+                    if data.get("confirmed") is not True:
+                        raise ValueError("Hãy phê duyệt nhãn trước khi gửi job huấn luyện lại.")
+                    result = intake.sync(request.server.azure_boot, approved=True)
+            elif action == "batches":
                 result = page.batches()
             elif action == "project":
                 result = {"url": f"{request.server.label_studio_url.rstrip('/')}/projects/{page.project()}/data"}

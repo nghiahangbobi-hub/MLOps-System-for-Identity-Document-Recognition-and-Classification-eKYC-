@@ -188,3 +188,27 @@ watchAzureStatus(state => {
   field('training-progress').hidden = !(visible || state.state === 'ready');
 });
 refreshBatch();
+
+async function refreshIntake() {
+  try {
+    const state = await request('intake-status', {});
+    field('intake-panel').hidden = false;
+    field('intake-status').textContent = `Đã tiếp nhận ${state.received} ảnh; ${state.reviewed} ảnh có nhãn hợp lệ; ${state.outside} ảnh ngoài phạm vi.`;
+    field('intake-train').disabled = state.reviewed === 0 || azureBusy;
+  } catch (error) {
+    if (!field('intake-panel').hidden) field('intake-message').textContent = error.message;
+  }
+}
+field('intake-refresh').addEventListener('click', refreshIntake);
+field('intake-train').addEventListener('click', async () => {
+  if (!window.confirm('Phê duyệt nhãn do người duyệt xác nhận, đăng ký phiên bản dữ liệu và gửi job huấn luyện lại trên Azure ML? Job có thể trừ credit Azure.')) return;
+  field('intake-train').disabled = true;
+  try {
+    await request('intake-train', {confirmed: true});
+    field('intake-message').textContent = 'Đã bắt đầu đăng ký dữ liệu đã phê duyệt. Xem tiến độ tại Kết nối Azure.';
+  } catch (error) {
+    field('intake-message').textContent = error.message;
+  }
+});
+window.addEventListener('focus', refreshIntake);
+refreshIntake();

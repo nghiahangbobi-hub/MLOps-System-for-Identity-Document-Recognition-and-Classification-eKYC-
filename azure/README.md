@@ -1,6 +1,17 @@
 # Triển khai trên Azure ML
 
-## Web demo công khai trên Azure Container Apps
+## Bản đầy đủ trên Azure
+
+Bản đầy đủ chạy web quản trị và Label Studio trên VM `vm-ekyc-full-demo`.
+URL `ekyc-web-demo` trên Container Apps hiện chuyển tiếp tới VM và yêu cầu
+đăng nhập qua HTTPS. Xem [cấu hình, quyền truy cập và cách dừng VM](full/README.md).
+Các trang mô hình, gán nhãn, giám sát và kết nối Azure được giữ trong bản này.
+
+Để cập nhật bản đầy đủ, dùng `azure/full/update.ps1` với SSH config riêng.
+Script `azure/update-web.ps1 -PredictionOnly` chỉ dành cho việc chủ động quay
+lại bản dự đoán rút gọn mô tả bên dưới.
+
+## Bản chỉ dự đoán trên Azure Container Apps (phương án cũ)
 
 Web dự đoán dùng `azure/Dockerfile.web` và entry point `webapp.public`.
 Giao diện gọi Azure ML từ máy chủ; đặt `EKYC_SCORING_URL`,
@@ -27,7 +38,7 @@ phí độc lập với việc web giảm về 0 replica.
 mở Docker Desktop rồi chạy từ PowerShell:
 
 ```powershell
-.\azure\update-web.ps1
+.\azure\update-web.ps1 -PredictionOnly
 ```
 
 Script build/push image và cập nhật ứng dụng đã có, giữ cấu hình secret và

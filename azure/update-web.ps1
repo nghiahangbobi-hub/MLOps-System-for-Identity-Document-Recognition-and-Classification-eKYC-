@@ -1,5 +1,8 @@
-param([string]$Tag = (Get-Date -Format 'yyyyMMdd-HHmmss'))
+param([string]$Tag = (Get-Date -Format 'yyyyMMdd-HHmmss'), [switch]$PredictionOnly)
 $ErrorActionPreference = 'Stop'
+if (-not $PredictionOnly) {
+    throw 'URL hiện chuyển tiếp tới bản đầy đủ. Dùng azure/full/update.ps1; thêm -PredictionOnly chỉ khi muốn quay lại bản chỉ dự đoán.'
+}
 Set-Location (Resolve-Path (Join-Path $PSScriptRoot '..'))
 $registry = 'f8686f66f2734c588ed93e4584f277cf'
 $image = "$registry.azurecr.io/ekyc-web:$Tag"

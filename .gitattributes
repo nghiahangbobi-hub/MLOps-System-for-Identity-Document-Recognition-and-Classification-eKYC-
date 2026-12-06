@@ -1,0 +1,3 @@
+azure/full/*.sh text eol=lf
+azure/full/*.yaml text eol=lf
+azure/full/Caddyfile* text eol=lf

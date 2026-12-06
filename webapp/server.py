@@ -2,6 +2,7 @@
 
 import argparse
 from base64 import b64encode
+from hmac import compare_digest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import logging
@@ -25,7 +26,7 @@ from .labeling.review_queue import ReviewQueue
 from .operations import routes as operations
 from .operations.metrics import Monitoring
 from .prediction import routes as prediction
-from .prediction.models import activate_bundle, activate_endpoint
+from .prediction.models import activate_bundle, activate_endpoint, receive_azure_bundle
 
 LOGGER = logging.getLogger("ekyc.webapp")
 UPLOAD_TIMEOUT_SECONDS = 15
@@ -117,6 +118,11 @@ class Handler(BaseHTTPRequestHandler):
                    "text/html; charset=utf-8")
 
     def do_GET(self):
+        if self.path == "/healthz":
+            self.reply_json(200, {"status": "ok"})
+            return
+        if not self.cloud_access():
+            return
         try:
             route = urlsplit(self.path)
         except ValueError:
@@ -136,6 +142,8 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(404, b'{"error":"Unknown route."}')
 
     def do_POST(self):
+        if not self.cloud_access():
+            return
         if handle := POST.get(self.path):
             handle(self)
             return
@@ -148,6 +156,15 @@ class Handler(BaseHTTPRequestHandler):
                 handle(self, action if prefix == "/api/models/" else action.rsplit("/", 1)[-1])
                 return
         self.reply(404, b'{"error":"Unknown route."}')
+
+    def cloud_access(self):
+        expected = getattr(self.server, "cloud_auth", None)
+        if expected is None or compare_digest(self.headers.get("Authorization", "").encode(), expected):
+            return True
+        self.reply_json(401, {"error": "Cloud sign-in required."}, headers={
+            "WWW-Authenticate": 'Basic realm="eKYC Cloud", charset="UTF-8"'
+        })
+        return False
 
     def read_payload(self, limit, size_error):
         lengths = self.headers.get_all("Content-Length", [])
@@ -173,9 +190,13 @@ class Handler(BaseHTTPRequestHandler):
     def local_operator_request(self, header, *, allow_body=False):
         host = self.headers.get("Host")
         port = self.server.server_port
-        origins = {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
-        if (host is None or f"http://{host}" not in origins
-                or self.headers.get("Origin") not in (None, f"http://{host}")
+        public_origin = getattr(self.server, "cloud_origin", None)
+        origins = {public_origin} if public_origin else {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
+        if public_origin:
+            origins.update(getattr(self.server, "cloud_additional_origins", set()))
+        request_origin = f"https://{host}" if public_origin else f"http://{host}"
+        if (host is None or request_origin not in origins
+                or self.headers.get("Origin") not in ({None, *origins} if public_origin else {None, request_origin})
                 or self.headers.get(header) != "1"):
             self.reply(403, b'{"error":"Local operator request required."}')
             return False
@@ -235,6 +256,24 @@ def main():
     parser.add_argument("--live-review-project", type=int, default=os.getenv("EKYC_LIVE_REVIEW_PROJECT") or None)
     parser.add_argument("--review-audit-manifest", type=Path, default=os.getenv("EKYC_REVIEW_AUDIT_MANIFEST") or None)
     args = parser.parse_args()
+    cloud_origin = os.getenv("EKYC_PUBLIC_ORIGIN", "").rstrip("/") or None
+    cloud_auth = None
+    cloud_additional_origins = set()
+    if cloud_origin:
+        origin = urlsplit(cloud_origin)
+        username, password = os.getenv("EKYC_WEB_USERNAME", ""), os.getenv("EKYC_WEB_PASSWORD", "")
+        if (origin.scheme != "https" or not origin.hostname or origin.path
+                or origin.query or origin.fragment or origin.username or origin.password
+                or not username or ":" in username or len(password) < 20):
+            parser.error("Cloud mode needs an HTTPS origin, username and password of at least 20 characters.")
+        cloud_auth = b"Basic " + b64encode(f"{username}:{password}".encode())
+        cloud_additional_origins = {item.strip().rstrip("/") for item in
+                                    os.getenv("EKYC_ADDITIONAL_PUBLIC_ORIGINS", "").split(",") if item.strip()}
+        for value in cloud_additional_origins:
+            parsed = urlsplit(value)
+            if (parsed.scheme != "https" or not parsed.hostname or parsed.path or parsed.query
+                    or parsed.fragment or parsed.username or parsed.password):
+                parser.error("Additional cloud origins must be HTTPS origins without paths.")
     if args.monitoring_threshold is not None and not 0 <= args.monitoring_threshold <= 1:
         parser.error("--monitoring-threshold must be between 0 and 1.")
     try:
@@ -269,8 +308,17 @@ def main():
                                      credentials=studio_account if all(studio_account) else None)
         cli = shutil.which(os.getenv("EKYC_AZ_CLI", "az"))
         azure_setup = AzureSetup(cli, args.monitoring_db.parent) if cli else None
+        if azure_setup and os.getenv("EKYC_AZURE_MANAGED_IDENTITY_CLIENT_ID"):
+            azure_setup.start_login()
+            if os.getenv("EKYC_SCORING_URL") and not os.getenv("EKYC_SCORING_KEY"):
+                scope = azure_setup.scope({"subscription": os.environ["AZ_SUBSCRIPTION"],
+                                           "group": os.environ["AZ_RESOURCE_GROUP"],
+                                           "workspace": os.environ["AZ_WORKSPACE"]})
+                credentials = azure_setup.command("ml", "online-endpoint", "get-credentials", *scope,
+                                                  "--name", azure_setup.name({"endpoint": os.environ["AZ_ENDPOINT"]}, "endpoint"))
+                os.environ["EKYC_SCORING_KEY"] = credentials["primaryKey"]
         azure_boot = AzureBoot(
-            azure_setup, lambda bundle: activate_bundle(server, bundle, source="azure", name=azure_boot.job),
+            azure_setup, lambda bundle: receive_azure_bundle(server, bundle, name=azure_boot.job),
             lambda release, key: activate_endpoint(server, release, key),
         ) if azure_setup else None
         if args.review_batch is not None:
@@ -294,6 +342,9 @@ def main():
         parser.error(str(exc))
     logging.basicConfig(level=logging.INFO)
     with ThreadingHTTPServer((args.host, args.port), Handler) as server:
+        server.cloud_origin = cloud_origin
+        server.cloud_auth = cloud_auth
+        server.cloud_additional_origins = cloud_additional_origins
         server.local_score = None
         server.active_model = None
         server.model_error = ""

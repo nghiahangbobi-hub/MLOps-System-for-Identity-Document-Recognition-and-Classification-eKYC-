@@ -65,6 +65,11 @@ class AzureSetup:
             self.refresh_session()
             if self.login["state"] in ("pending", "connected"):
                 return self.login.copy()
+            if client := os.getenv("EKYC_AZURE_MANAGED_IDENTITY_CLIENT_ID"):
+                self.command("login", "--identity", "--client-id", str(UUID(client)), timeout=60)
+                self.login = {"state": "connected"}
+                self.session_checked_at = monotonic()
+                return self.login.copy()
             process = subprocess.Popen([self.cli, "login", "--use-device-code", "-o", "none"],
                                        env=self.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                        stdin=subprocess.DEVNULL,
@@ -93,6 +98,8 @@ class AzureSetup:
             self.on_login()
 
     def logout(self):
+        if os.getenv("EKYC_AZURE_MANAGED_IDENTITY_CLIENT_ID"):
+            raise ValueError("Bản cloud dùng Managed Identity của máy chủ, không có phiên đăng nhập cá nhân để đăng xuất.")
         with self.login_lock:
             if self.login["state"] == "pending":
                 raise ValueError("Hãy hoàn tất hoặc chờ phiên đăng nhập đang mở hết hạn.")
@@ -117,8 +124,10 @@ class AzureSetup:
         return value
 
     def workspaces(self, data):
+        group = ("--resource-group", os.environ["AZ_RESOURCE_GROUP"]) if os.getenv(
+            "EKYC_AZURE_MANAGED_IDENTITY_CLIENT_ID") else ()
         return [{"name": item["name"], "group": item["id"].split("/")[4]}
-                for item in self.command("ml", "workspace", "list", "--subscription", self.subscription(data))]
+                for item in self.command("ml", "workspace", "list", "--subscription", self.subscription(data), *group)]
 
     def catalog(self):
         return [

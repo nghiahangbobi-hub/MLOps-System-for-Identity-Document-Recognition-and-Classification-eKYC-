@@ -8,7 +8,8 @@ function azureStatusText(state) {
     polling: state.azure_status,
     loading: 'Đang tải bundle từ job đã hoàn tất.',
     deploying: 'Đang triển khai và kiểm tra Azure Endpoint.',
-    ready: state.endpoint ? `Endpoint ${state.endpoint} đang phục vụ qua ${state.deployment}.` : 'Mô hình đã sẵn sàng.',
+    ready: state.endpoint ? `Endpoint ${state.endpoint} đang phục vụ qua ${state.deployment}.` :
+      (state.activated === false ? 'Job đã hoàn tất; bundle được lưu để xem xét. Giữ mô hình đang phục vụ.' : 'Mô hình đã sẵn sàng.'),
     failed: state.error,
     configured: 'Đã lưu cấu hình huấn luyện. Chọn thao tác bên dưới.',
     unconfigured: state.error || 'Chưa cấu hình huấn luyện.'

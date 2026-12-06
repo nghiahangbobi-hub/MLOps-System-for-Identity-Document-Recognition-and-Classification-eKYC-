@@ -57,6 +57,8 @@ jobs:
           curl --fail --silent --show-error -H 'X-EKYC-Azure-Setup: 1' \
             -H 'Content-Type: application/json' -d '{}' http://127.0.0.1:8081/api/azure-setup/boot |
             python3 -c 'import json, sys; assert json.load(sys.stdin)["result"]["state"] == "unconfigured"'
+      - name: Check cloud authentication and explicit retrain approval
+        run: docker compose exec -T app python - < tests/smoke_cloud.py
       - name: Show container logs on failure
         if: failure()
         run: docker compose logs --no-color

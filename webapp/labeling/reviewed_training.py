@@ -85,6 +85,24 @@ def asset_blob(setup, config, reference, kind):
              "--subscription", config["subscription"], "--auth-mode", "login"), unquote(path))
 
 
+def merge_intake_labels(rows, candidates):
+    """Correct reviewed train rows; never move held-out images into training."""
+    indexed = {(row.get("sha256") or "").lower(): row for row in rows}
+    additions = []
+    changed = False
+    for digest, (image, label, quality) in sorted(candidates.items()):
+        row = indexed.get(digest)
+        if row is None:
+            additions.append((digest, image, label, quality))
+            continue
+        if row["split"] != "train":
+            raise ValueError("Ảnh thuộc validation/test chỉ dùng đánh giá, không được dùng để huấn luyện lại.")
+        if (row["label"], row.get("quality_status"), row.get("quality_source")) != (label, quality, "reviewed"):
+            row.update(label=label, quality_status=quality, quality_source="reviewed")
+            changed = True
+    return additions, changed
+
+
 def publish_intake(setup, boot, config, candidates):
     with TemporaryDirectory(prefix="ekyc-review-intake-") as directory:
         directory = Path(directory)
@@ -96,9 +114,8 @@ def publish_intake(setup, boot, config, candidates):
         digests = {(row.get("sha256") or "").lower() for row in rows}
         if not digests or any(not re.fullmatch(r"[0-9a-f]{64}", digest) for digest in digests):
             raise ValueError("Manifest gốc cần SHA-256 cho từng ảnh để tránh thêm lại ảnh validation/test.")
-        additions = [(digest, image, label, quality) for digest, (image, label, quality) in sorted(candidates.items())
-                     if digest not in digests]
-        if not additions:
+        additions, changed = merge_intake_labels(rows, candidates)
+        if not additions and not changed:
             return
 
         storage, prefix = asset_blob(setup, config, config["source"], "uri_folder")

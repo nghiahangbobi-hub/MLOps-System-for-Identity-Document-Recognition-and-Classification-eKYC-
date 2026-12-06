@@ -1,0 +1,70 @@
+name: ekyc-full-cloud
+services:
+  app:
+    image: ${EKYC_FULL_IMAGE:?Configure the full application image}
+    restart: unless-stopped
+    init: true
+    user: "1000:1000"
+    env_file: ./app.env
+    environment:
+      HOME: /tmp
+      AZURE_CONFIG_DIR: /app/azure-wizard
+      EKYC_AZURE_WIZARD_CONFIG: /app/azure-wizard
+      AZURE_CORE_COLLECT_TELEMETRY: "false"
+      EKYC_REVIEW_INTAKE: "1"
+      EKYC_REVIEW_AUTO_TRAIN: "0"
+      EKYC_AZURE_AUTO_DEPLOY: "0"
+      EKYC_AZURE_AUTO_ACTIVATE: "0"
+      EKYC_LABEL_STUDIO_URL: http://label-studio:8080
+      EKYC_LABEL_STUDIO_PUBLIC_URL: https://${EKYC_FULL_HOST}:8443
+      EKYC_REVIEW_MEDIA: /app/dataset
+      EKYC_FORCE_REVIEW: "1"
+      OMP_NUM_THREADS: "2"
+    volumes:
+      - ./data/runs:/app/runs
+      - ./data/azure-wizard:/app/azure-wizard
+      - ./data/models:/app/models:ro
+      - ./data/dataset:/app/dataset:ro
+    command: [python, -m, webapp.server, --host, 0.0.0.0]
+    healthcheck:
+      test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8081/healthz', timeout=3).close()"]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 120s
+    depends_on:
+      label-studio:
+        condition: service_healthy
+  label-studio:
+    image: docker.io/heartexlabs/label-studio@sha256:844f82c5b08de3f77a57c66f480e0036d3c76c6eff53699e8d47686613faa922
+    restart: unless-stopped
+    env_file: ./studio.env
+    environment:
+      LABEL_STUDIO_HOST: https://${EKYC_FULL_HOST}:8443
+      LABEL_STUDIO_LOCAL_FILES_SERVING_ENABLED: "true"
+      LABEL_STUDIO_LOCAL_FILES_DOCUMENT_ROOT: /label-studio/media
+      LABEL_STUDIO_DISABLE_SIGNUP_WITHOUT_LINK: "true"
+    volumes:
+      - ./data/studio:/label-studio/data
+      - ./data/dataset:/label-studio/media:ro
+    healthcheck:
+      test: [CMD, /label-studio/.venv/bin/python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8080/health', timeout=3).close()"]
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 120s
+  gateway:
+    image: ${EKYC_CADDY_IMAGE:-caddy@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0}
+    restart: unless-stopped
+    env_file: ./gateway.env
+    ports:
+      - "80:80"
+      - "443:443"
+      - "8443:8443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./data/caddy:/data
+      - ./data/caddy-config:/config
+    depends_on:
+      app:
+        condition: service_healthy

@@ -1,0 +1,18 @@
+#cloud-config
+package_update: true
+packages:
+  - curl
+  - ca-certificates
+  - docker.io
+  - docker-compose-v2
+runcmd:
+  - [bash, -lc, 'curl --fail --silent --show-error --location https://aka.ms/InstallAzureCLIDeb -o /tmp/install-azure-cli.sh && bash /tmp/install-azure-cli.sh']
+  - [systemctl, enable, --now, docker]
+  - [install, -d, -m, '0750', /srv/ekyc]
+  - [install, -d, -o, '1000', -g, '1000', /srv/ekyc/data/runs, /srv/ekyc/data/models, /srv/ekyc/data/dataset, /srv/ekyc/data/azure-wizard]
+  - [install, -d, -o, '1001', -g, '0', /srv/ekyc/data/studio]
+  - [fallocate, -l, 2G, /swapfile]
+  - [chmod, '600', /swapfile]
+  - [mkswap, /swapfile]
+  - [swapon, /swapfile]
+  - [sh, -c, 'echo "/swapfile none swap sw 0 0" >> /etc/fstab']
